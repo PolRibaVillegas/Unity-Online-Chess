@@ -1,2 +1,40 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Source files
+*.cs     text diff=csharp
+*.csproj text
+*.props  text
+*.targets text
+*.json   text
+*.md     text
+
+# Unity YAML assets (always text, always LF)
+*.unity     text eol=lf
+*.prefab    text eol=lf
+*.asset     text eol=lf
+*.mat       text eol=lf
+*.anim      text eol=lf
+*.controller text eol=lf
+*.meta      text eol=lf
+
+# Windows-specific files must keep CRLF
+*.sln  text eol=crlf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# Files used in Linux containers must keep LF
+*.sh        text eol=lf
+Dockerfile  text eol=lf
+Caddyfile   text eol=lf
+
+# Binary files (explicit, so Git never tries to convert them)
+*.dll  binary
+*.pdb  binary
+*.png  binary
+*.jpg  binary
+*.ttf  binary
+*.otf  binary
+*.wav  binary
+*.mp3  binary
+*.ogg  binary
