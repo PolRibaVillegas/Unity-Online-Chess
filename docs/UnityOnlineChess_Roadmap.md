@@ -92,7 +92,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 ### Phase 1: Chess.Core (rules library)
 **Goal:** a complete, tested chess engine with no UI and no networking.
 
-- Types: `Piece`, `PieceType`, `Color`, `Square`, `Move`, `Board`, `GameState`.
+- Types: `Piece`, `PieceType`, `PlayerColor` (not `Color`, to avoid a clash with `UnityEngine.Color`), `Square`, `Move`, `Board`, `GameState`.
 - Board representation: start simple (8×8 array or mailbox). Optimize later only if needed.
 - Pseudo-legal move generation per piece, then legality filtering (king not left in check).
 - Special rules: castling (all conditions), en passant, promotion (default queen, selectable piece).

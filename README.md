@@ -13,7 +13,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | Phase | Description | Status |
 |---|---|---|
 | 0 | Setup and tooling | Done |
-| 1 | `Chess.Core` rules library | Next |
+| 1 | `Chess.Core` rules library | Code complete, waiting for a green `dotnet test` |
 | 2 | Unity offline prototype (hot-seat) | Pending |
 | 3 | Server skeleton and protocol | Pending |
 | 4 | Accounts and login | Pending |
@@ -83,22 +83,61 @@ dotnet build
 1. In Unity Hub, add the `client/` folder and open it with Unity 6000.4.1f1.
 2. Check **Edit > Project Settings > Player > Windows tab > Other Settings > Configuration**: Scripting Backend is **Mono** and Api Compatibility Level is **.NET Standard 2.1**.
 
-### Check that everything is connected (Phase 0 smoke test)
-
-1. Create an empty GameObject in a scene and add the `CoreSmokeTest` component.
-2. Press Play. The Console shows:
-   - `Hello from Chess.Core`
-   - `Chess.Protocol version: 1`
-
-`CoreSmokeTest` and the placeholder classes `CoreInfo` and `ProtocolInfo` only exist to prove this flow. They are replaced in later phases.
-
 ### Tests
 
 ```powershell
 dotnet test
 ```
 
-The two test projects still contain the default template test. Real tests start in Phase 1.
+`Chess.Core.Tests` contains the perft suite and the rule tests. The perft cases walk several million positions each at the greatest depths, so they take most of the run time. For a faster run while working on other things:
+
+```powershell
+dotnet test --filter "FullyQualifiedName!~PerftTests"
+```
+
+`Chess.Server.Tests` still contains the default template test.
+
+## Chess.Core
+
+The rules library has no Unity, networking or ASP.NET dependencies. `GameState` is the entry point.
+
+```csharp
+var game = GameState.NewGame();                    // or GameState.FromFen(fen)
+
+var targets = game.LegalMovesFrom(Square.Parse("e2"));
+bool applied = game.TryApply(new Move(Square.Parse("e2"), Square.Parse("e4")));
+
+GameStatus status = game.Status;                   // Ongoing, Checkmate, Stalemate or a draw
+PlayerColor? winner = game.Winner;
+string fen = game.ToFen();
+string lastMove = game.History[game.History.Count - 1].San;
+```
+
+| Member | Use |
+|---|---|
+| `LegalMoves()`, `LegalMovesFrom(square)` | Legal moves; empty once the game is over |
+| `TryApply(move)` | Applies a legal move; returns `false` and changes nothing otherwise |
+| `IsPromotion(from, to)` | Tells the UI to show the promotion picker |
+| `IsCheck`, `CheckedSquare` | Check highlight |
+| `Status`, `IsOver`, `Winner` | Results decided by the rules |
+| `History` | Applied moves with SAN, captured piece and resulting FEN |
+| `CanPossiblyCheckmate(color)` | Timeout rule: a flag fall is a draw if the opponent cannot mate |
+
+### Rule behavior
+
+- A promotion without a chosen piece becomes a queen.
+- Threefold repetition and the 50-move rule end the game automatically. A checkmate on the same move takes priority.
+- For repetition, an en passant square only counts when the capture is actually legal.
+- A game loaded from FEN has no earlier positions, so repetition counting starts there.
+- Insufficient material is judged from the pieces on the board. Blocked positions where mate is also impossible (for example, locked pawn chains) are not detected.
+- Resignation, timeout and draw agreement are not part of `GameState`. The server's match handles them (Phase 6).
+
+### Adding pieces or variants
+
+- A piece is a `PieceType`: an id, a letter and a list of `IMovementRule` objects (`LeaperRule`, `SliderRule`, `PawnRule`, `CastlingRule`, or your own).
+- A `Variant` holds the board size, starting FEN, pieces, promotion choices, castling definitions, draw limits and `IMaterialRule`.
+- Each rule returns `MoveCandidate` objects that describe the move's effects (capture square, second piece moved, en passant target), so applying a move has no per-piece special cases.
+- Limits: rectangular boards up to 26 files, up to 32 castling definitions, and a movement model of one moving piece, at most one capture and at most one companion piece. Rules that need more (drops, multiple captures, extra per-piece state) require engine changes. `StandardMaterialRule` only suits standard pieces, so a custom variant should provide its own.
 
 ## Contributing notes
 
