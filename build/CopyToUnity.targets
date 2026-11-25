@@ -1,0 +1,22 @@
+<Project>
+  <!--
+    Copies the built DLL (and its PDB) into the Unity project after every build.
+    Imported by Chess.Core and Chess.Protocol. Paths are relative to this file,
+    so the repo can live in a folder with spaces in its name.
+  -->
+  <PropertyGroup>
+    <UnityPluginsDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\client\Assets\Plugins\'))</UnityPluginsDir>
+  </PropertyGroup>
+
+  <Target Name="CopyToUnityPlugins" AfterTargets="Build">
+    <MakeDir Directories="$(UnityPluginsDir)" />
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFolder="$(UnityPluginsDir)"
+          SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetDir)$(TargetName).pdb"
+          DestinationFolder="$(UnityPluginsDir)"
+          SkipUnchangedFiles="true"
+          Condition="Exists('$(TargetDir)$(TargetName).pdb')" />
+    <Message Importance="high" Text="Copied $(TargetFileName) to $(UnityPluginsDir)" />
+  </Target>
+</Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- netstandard2.1 + C# 9 so Unity 6 (Mono) can consume the DLL -->
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <AssemblyName>Chess.Core</AssemblyName>
+    <RootNamespace>Chess.Core</RootNamespace>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <DebugType>portable</DebugType>
+  </PropertyGroup>
+
+  <!-- Post-build: copy Chess.Core.dll/.pdb to client/Assets/Plugins -->
+  <Import Project="..\..\build\CopyToUnity.targets" />
+
+</Project>
