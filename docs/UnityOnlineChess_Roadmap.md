@@ -81,7 +81,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 **Goal:** empty but working skeleton for all three projects.
 
 - Create the Git repository (`.gitignore` for Unity and .NET).
-- Install .NET SDK (current LTS) and an IDE (Rider or Visual Studio).
+- Install .NET SDK 11 and an IDE Visual Studio.
 - Create the solution, `Chess.Core`, `Chess.Protocol`, `Chess.Server`, and the test projects.
 - Create the Unity 2D project in `client/` (Windows build target, Mono backend).
 - Add the post-build copy of the DLLs into `Assets/Plugins/`.
