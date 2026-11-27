@@ -37,7 +37,7 @@ public class CastlingTests
     // Through check: a rook covers f1.
     [InlineData("4kr2/8/8/8/8/8/8/R3K2R w KQ - 0 1", false, true)]
     // Into check: a rook covers g1.
-    [InlineData("6rk/8/8/8/8/8/8/R3K2R w KQ - 0 1", false, true)]
+    [InlineData("1k4r1/8/8/8/8/8/8/R3K2R w KQ - 0 1", false, true)]
     // Out of check: a rook covers e1.
     [InlineData("4r1k1/8/8/8/8/8/8/R3K2R w KQ - 0 1", false, false)]
     // Through check on the queenside: a rook covers d1.
