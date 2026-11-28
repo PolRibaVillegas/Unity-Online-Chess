@@ -152,3 +152,5 @@ string lastMove = game.History[game.History.Count - 1].San;
 - Work phase by phase. A phase starts only after the previous definition of done is met.
 - The client only sends intentions (move, resign, offer draw). The server validates everything and owns the clocks, results and Elo.
 - `BoardView` in Unity never contains chess rules. It asks `Chess.Core` and displays the result.
+
+- Developed with help from Claude (Anthropic).
