@@ -1,6 +1,3 @@
-var builder = WebApplication.CreateBuilder(args);
-var app = builder.Build();
+using Chess.Server;
 
-app.MapGet("/", () => "Hello World!");
-
-app.Run();
+ServerApp.Create(args).Run();

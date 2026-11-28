@@ -1,0 +1,238 @@
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading.Channels;
+using Microsoft.Extensions.Options;
+
+namespace Chess.Server.Networking;
+
+/// <summary>
+/// One WebSocket. A receive loop reads messages, and a send loop is the only code that writes
+/// to the socket, because a WebSocket allows just one send at a time.
+/// </summary>
+public sealed class ClientConnection
+{
+    private readonly WebSocket _socket;
+    private readonly WebSocketServerOptions _options;
+    private readonly ILogger _logger;
+    private readonly Channel<string> _outbound;
+
+    // Cancelled when the client has been silent too long, or has not finished a close in time.
+    private readonly CancellationTokenSource _deadline = new();
+
+    // Guards the fields below, which other threads reach through Close.
+    private readonly object _gate = new();
+    private DisconnectReason? _reason;
+    private WebSocketCloseStatus _closeStatus = WebSocketCloseStatus.NormalClosure;
+    private string _closeDescription = "";
+    private bool _closing;
+    private bool _finished;
+
+    public ClientConnection(
+        string id, WebSocket socket, IOptions<WebSocketServerOptions> options, ILogger logger)
+    {
+        Id = id;
+        _socket = socket;
+        _options = options.Value;
+        _logger = logger;
+        _outbound = Channel.CreateBounded<string>(
+            new BoundedChannelOptions(_options.SendQueueCapacity) { SingleReader = true });
+    }
+
+    /// <summary>Identifies the connection in logs.</summary>
+    public string Id { get; }
+
+    /// <summary>Queues a message. Safe to call from any thread.</summary>
+    public void Send(string message)
+    {
+        lock (_gate)
+        {
+            if (_closing || _finished) return;
+            if (_outbound.Writer.TryWrite(message)) return;
+
+            _reason ??= DisconnectReason.SendQueueFull;
+            _closing = true;
+        }
+
+        _socket.Abort();
+    }
+
+    /// <summary>
+    /// Starts closing from the server side. Messages already queued are sent first.
+    /// Safe to call from any thread.
+    /// </summary>
+    public void Close(DisconnectReason reason, WebSocketCloseStatus status, string description)
+    {
+        lock (_gate)
+        {
+            if (_closing || _finished) return;
+
+            _reason ??= reason;
+            _closeStatus = status;
+            _closeDescription = description;
+            _closing = true;
+            _deadline.CancelAfter(_options.CloseTimeout);
+            _outbound.Writer.TryComplete();
+        }
+    }
+
+    /// <summary>Runs until the connection ends, and returns why it ended.</summary>
+    public async Task<DisconnectReason> RunAsync(
+        Action<ClientConnection, string> onMessage, CancellationToken aborted)
+    {
+        Task sending = SendLoopAsync();
+        try
+        {
+            await ReceiveLoopAsync(onMessage, aborted);
+        }
+        finally
+        {
+            // Lets the send loop drain the queue, answer the close, and end.
+            _outbound.Writer.TryComplete();
+            await sending;
+
+            lock (_gate)
+            {
+                _finished = true;
+                _deadline.Dispose();
+            }
+        }
+
+        lock (_gate)
+        {
+            return _reason ?? DisconnectReason.ConnectionLost;
+        }
+    }
+
+    private async Task ReceiveLoopAsync(Action<ClientConnection, string> onMessage, CancellationToken aborted)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_deadline.Token, aborted);
+        var buffer = new byte[4096];
+        using var message = new MemoryStream();
+
+        RestartHeartbeatTimeout();
+        try
+        {
+            while (true)
+            {
+                // Cancelling a receive also aborts the socket.
+                ValueWebSocketReceiveResult result =
+                    await _socket.ReceiveAsync(buffer.AsMemory(), linked.Token);
+
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    SetReason(DisconnectReason.ClosedByClient);
+                    return;
+                }
+
+                // While closing, incoming data is read and dropped until the client's close arrives.
+                if (IsClosing()) continue;
+
+                if (result.MessageType == WebSocketMessageType.Binary)
+                {
+                    Close(DisconnectReason.ProtocolViolation,
+                        WebSocketCloseStatus.InvalidMessageType, "Only text messages are accepted.");
+                    continue;
+                }
+
+                if (message.Length + result.Count > _options.MaxMessageBytes)
+                {
+                    Close(DisconnectReason.ProtocolViolation,
+                        WebSocketCloseStatus.MessageTooBig, "The message is too big.");
+                    continue;
+                }
+
+                message.Write(buffer, 0, result.Count);
+                if (!result.EndOfMessage) continue;
+
+                // Only a complete message counts, so trickling fragments cannot keep a connection open.
+                RestartHeartbeatTimeout();
+
+                // .NET has already checked that a text message is valid UTF-8.
+                string text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
+                message.SetLength(0);
+                onMessage(this, text);
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or WebSocketException
+            or IOException or ObjectDisposedException)
+        {
+            // If a reason was set earlier (a close or a full queue), it is kept.
+            if (_deadline.IsCancellationRequested)
+            {
+                SetReason(DisconnectReason.HeartbeatTimeout);
+            }
+            else
+            {
+                _logger.LogDebug(exception, "Receiving failed.");
+                // .NET reports Faulted when the data breaks the rules, such as invalid UTF-8.
+                // It has then already sent the matching close code.
+                SetReason(exception is WebSocketException { WebSocketErrorCode: WebSocketError.Faulted }
+                    ? DisconnectReason.ProtocolViolation
+                    : DisconnectReason.ConnectionLost);
+            }
+
+            _socket.Abort();
+        }
+    }
+
+    private async Task SendLoopAsync()
+    {
+        try
+        {
+            await foreach (string message in _outbound.Reader.ReadAllAsync())
+            {
+                if (_socket.State is not (WebSocketState.Open or WebSocketState.CloseReceived)) return;
+
+                using var timeout = new CancellationTokenSource(_options.SendTimeout);
+                await _socket.SendAsync(
+                    Encoding.UTF8.GetBytes(message).AsMemory(), WebSocketMessageType.Text, true, timeout.Token);
+            }
+
+            if (_socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
+            {
+                WebSocketCloseStatus status;
+                string description;
+                lock (_gate)
+                {
+                    status = _closeStatus;
+                    description = _closeDescription;
+                }
+
+                using var timeout = new CancellationTokenSource(_options.SendTimeout);
+                await _socket.CloseOutputAsync(status, description, timeout.Token);
+            }
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or WebSocketException
+            or IOException or ObjectDisposedException)
+        {
+            _logger.LogDebug(exception, "Sending failed.");
+            SetReason(DisconnectReason.ConnectionLost);
+            _socket.Abort();
+        }
+    }
+
+    private void RestartHeartbeatTimeout()
+    {
+        lock (_gate)
+        {
+            // While closing, the close timeout is running instead.
+            if (!_closing) _deadline.CancelAfter(_options.HeartbeatTimeout);
+        }
+    }
+
+    private bool IsClosing()
+    {
+        lock (_gate)
+        {
+            return _closing;
+        }
+    }
+
+    private void SetReason(DisconnectReason reason)
+    {
+        lock (_gate)
+        {
+            _reason ??= reason;
+        }
+    }
+}

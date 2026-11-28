@@ -78,6 +78,14 @@ dotnet build
 
 **Run this before opening the Unity project for the first time**, and again after any change in `src/Chess.Core` or `src/Chess.Protocol`. Without it, Unity cannot find the `Chess.Core` and `Chess.Protocol` assemblies and the scripts will not compile.
 
+### Run the server
+
+```powershell
+dotnet run --project src/Chess.Server
+```
+
+It listens on `http://localhost:5260`, with the WebSocket endpoint at `/ws`. Stop it with Ctrl+C. To see every received message in the log, add `-- --Logging:LogLevel:Chess.Server=Debug`.
+
 ### Open the client
 
 1. In Unity Hub, add the `client/` folder and open it with Unity 6000.4.1f1.
@@ -103,7 +111,7 @@ dotnet test
 dotnet test --filter "FullyQualifiedName!~PerftTests"
 ```
 
-`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages). The message format is described in [`docs/protocol.md`](docs/protocol.md).
+`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages) and the connection tests, which start the server on a free local port. The message format is described in [`docs/protocol.md`](docs/protocol.md).
 
 ## Chess.Core
 

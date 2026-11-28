@@ -26,10 +26,27 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 
 Error codes: `invalid_message`, `unknown_type`, `invalid_payload`.
 
-## Heartbeat (to be implemented)
+## Connection
 
-- The client sends `ping` every 5 seconds, and the server answers with `pong`. The client measures latency from this round trip.
-- The server drops a connection after 15 seconds without any incoming message.
+The endpoint is `/ws` (`ws://localhost:5260/ws` in development). Each message is one WebSocket **text** message in UTF-8. A message that cannot be understood gets an `error` reply, and the connection stays open.
+
+The server closes the connection in these cases:
+
+| Close code | Cause |
+|---|---|
+| 1001 | The server is shutting down |
+| 1003 | Binary message |
+| 1007 | Text that is not valid UTF-8 |
+| 1009 | Message larger than 8 KB |
+
+A connection dropped for being silent, or for not reading its messages, gets no close code.
+
+## Heartbeat
+
+- The client sends `ping` every 5 seconds, and the server answers with `pong`. The client measures latency from this round trip. (The Unity side is not built yet.)
+- The server drops a connection after 15 seconds without a complete incoming message. Any message counts, not only `ping`.
+
+These limits are in the `WebSocket` section of `src/Chess.Server/appsettings.json`.
 
 ## Version
 

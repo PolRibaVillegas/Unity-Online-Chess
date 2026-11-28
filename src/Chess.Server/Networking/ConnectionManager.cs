@@ -1,0 +1,86 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net.WebSockets;
+using Microsoft.Extensions.Options;
+
+namespace Chess.Server.Networking;
+
+/// <summary>Accepts WebSocket requests and keeps track of the open connections.</summary>
+public sealed class ConnectionManager
+{
+    private readonly ConcurrentDictionary<string, ClientConnection> _connections = new();
+    private readonly MessageDispatcher _dispatcher;
+    private readonly IOptions<WebSocketServerOptions> _options;
+    private readonly ILogger<ConnectionManager> _logger;
+    private volatile bool _stopping;
+    private long _lastId;
+
+    public ConnectionManager(
+        MessageDispatcher dispatcher,
+        IOptions<WebSocketServerOptions> options,
+        ILogger<ConnectionManager> logger)
+    {
+        _dispatcher = dispatcher;
+        _options = options;
+        _logger = logger;
+    }
+
+    /// <summary>Number of open connections.</summary>
+    public int Count => _connections.Count;
+
+    /// <summary>Raised once for each connection after it has ended and been removed.</summary>
+    public event Action<string, DisconnectReason>? Disconnected;
+
+    public async Task HandleAsync(HttpContext context)
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            await context.Response.WriteAsync("This endpoint accepts WebSocket connections only.");
+            return;
+        }
+
+        using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
+
+        // A counter: short in the logs, and unique while the server runs.
+        string id = Interlocked.Increment(ref _lastId).ToString(CultureInfo.InvariantCulture);
+        using IDisposable? scope = _logger.BeginScope("Connection {ConnectionId}", id);
+
+        var connection = new ClientConnection(id, socket, _options, _logger);
+        _connections[id] = connection;
+
+        _logger.LogInformation(
+            "Client {ConnectionId} connected from {RemoteAddress}. Open connections: {Count}",
+            id, context.Connection.RemoteIpAddress, Count);
+
+        // A request accepted while the server was starting to stop would be missed by CloseAll.
+        if (_stopping) CloseForShutdown(connection);
+
+        DisconnectReason reason = DisconnectReason.ConnectionLost;
+        try
+        {
+            reason = await connection.RunAsync(_dispatcher.Handle, context.RequestAborted);
+        }
+        finally
+        {
+            _connections.TryRemove(id, out _);
+            _logger.LogInformation(
+                "Client {ConnectionId} disconnected: {Reason}. Open connections: {Count}",
+                id, reason, Count);
+            Disconnected?.Invoke(id, reason);
+        }
+    }
+
+    public void CloseAll()
+    {
+        _stopping = true;
+        foreach (ClientConnection connection in _connections.Values)
+        {
+            CloseForShutdown(connection);
+        }
+    }
+
+    private static void CloseForShutdown(ClientConnection connection) =>
+        connection.Close(DisconnectReason.ServerShutdown,
+            WebSocketCloseStatus.EndpointUnavailable, "The server is shutting down.");
+}

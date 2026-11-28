@@ -1,0 +1,32 @@
+using Chess.Server.Networking;
+
+namespace Chess.Server;
+
+/// <summary>Builds the server. Program runs it, and the tests start their own copy.</summary>
+public static class ServerApp
+{
+    public static WebApplication Create(string[] args)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
+
+        builder.Services.AddOptions<WebSocketServerOptions>()
+            .Bind(builder.Configuration.GetSection(WebSocketServerOptions.SectionName))
+            .Validate(options => options.IsValid(), "Every value in the WebSocket section must be greater than zero.")
+            .ValidateOnStart();
+
+        builder.Services.AddSingleton<MessageDispatcher>();
+        builder.Services.AddSingleton<ConnectionManager>();
+
+        WebApplication app = builder.Build();
+
+        app.UseWebSockets();
+        app.MapGet("/", () => "Chess server is running.");
+        app.Map("/ws", (HttpContext context, ConnectionManager connections) => connections.HandleAsync(context));
+
+        // Close the sockets before the web server stops, so clients are told why.
+        ConnectionManager manager = app.Services.GetRequiredService<ConnectionManager>();
+        app.Lifetime.ApplicationStopping.Register(manager.CloseAll);
+
+        return app;
+    }
+}
