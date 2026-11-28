@@ -156,6 +156,9 @@ public sealed class ClientConnection
         catch (Exception exception) when (exception is OperationCanceledException or WebSocketException
             or IOException or ObjectDisposedException)
         {
+            // .NET reports Faulted when the data breaks the rules, such as invalid UTF-8.
+            bool brokeRules = exception is WebSocketException { WebSocketErrorCode: WebSocketError.Faulted };
+
             // If a reason was set earlier (a close or a full queue), it is kept.
             if (_deadline.IsCancellationRequested)
             {
@@ -164,14 +167,12 @@ public sealed class ClientConnection
             else
             {
                 _logger.LogDebug(exception, "Receiving failed.");
-                // .NET reports Faulted when the data breaks the rules, such as invalid UTF-8.
-                // It has then already sent the matching close code.
-                SetReason(exception is WebSocketException { WebSocketErrorCode: WebSocketError.Faulted }
-                    ? DisconnectReason.ProtocolViolation
-                    : DisconnectReason.ConnectionLost);
+                SetReason(brokeRules ? DisconnectReason.ProtocolViolation : DisconnectReason.ConnectionLost);
             }
 
-            _socket.Abort();
+            // After broken rules .NET sends a close code itself. Aborting then could reset the
+            // connection before the code reaches the client, so the request just ends.
+            if (!brokeRules) _socket.Abort();
         }
     }
 
