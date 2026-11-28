@@ -1,8 +1,8 @@
 namespace Chess.Protocol
 {
     /// <summary>
-    /// Protocol constants. The message DTOs arrive in Phase 3.
-    /// The protocol version is checked on connect (Phase 9).
+    /// Protocol constants. The client will send the version with "auth" (Phase 4),
+    /// and the server will reject old versions (Phase 9).
     /// </summary>
     public static class ProtocolInfo
     {

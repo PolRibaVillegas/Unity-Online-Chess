@@ -103,7 +103,7 @@ dotnet test
 dotnet test --filter "FullyQualifiedName!~PerftTests"
 ```
 
-`Chess.Server.Tests` still contains the default template test.
+`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages). The message format is described in [`docs/protocol.md`](docs/protocol.md).
 
 ## Chess.Core
 

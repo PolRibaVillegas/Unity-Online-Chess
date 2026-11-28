@@ -10,6 +10,12 @@
     <DebugType>portable</DebugType>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Keep in step with Unity's com.unity.nuget.newtonsoft-json package (3.2.2 = 13.0.2).
+         The build does not copy this DLL to Unity; the Unity package provides it. -->
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.2" />
+  </ItemGroup>
+
   <!-- Post-build: copy Chess.Protocol.dll/.pdb to client/Assets/Plugins -->
   <Import Project="..\..\build\CopyToUnity.targets" />
 

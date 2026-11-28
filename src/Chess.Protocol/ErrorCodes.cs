@@ -1,0 +1,15 @@
+namespace Chess.Protocol
+{
+    /// <summary>Machine-readable values of <see cref="Messages.ErrorPayload.Code"/>.</summary>
+    public static class ErrorCodes
+    {
+        /// <summary>The text is not a valid envelope.</summary>
+        public const string InvalidMessage = "invalid_message";
+
+        /// <summary>The envelope is valid, but the receiver does not handle its type.</summary>
+        public const string UnknownType = "unknown_type";
+
+        /// <summary>The payload does not fit the message type.</summary>
+        public const string InvalidPayload = "invalid_payload";
+    }
+}
