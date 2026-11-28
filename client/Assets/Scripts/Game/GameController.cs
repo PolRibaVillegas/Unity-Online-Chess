@@ -1,7 +1,7 @@
+using System;
 using System.Linq;
 using Chess.Core;
 using ChessClient.Views;
-using UnityEngine;
 
 namespace ChessClient.Game
 {
@@ -16,6 +16,9 @@ namespace ChessClient.Game
         private readonly PromotionPicker _picker;
 
         private Square? _selected;
+
+        /// <summary>Raised after a move has been applied and shown on the board.</summary>
+        public event Action MoveApplied;
 
         public GameController(GameState game, BoardView boardView, PromotionPicker picker)
         {
@@ -64,9 +67,7 @@ namespace ChessClient.Game
 
             _selected = null;
             ShowPosition();
-
-            // Temporary: the status text of the next step replaces this.
-            if (_game.IsOver) Debug.Log("Game over: " + _game.Status + ", winner: " + (_game.Winner?.ToString() ?? "none"));
+            MoveApplied?.Invoke();
         }
 
         private void Select(Square? square)
