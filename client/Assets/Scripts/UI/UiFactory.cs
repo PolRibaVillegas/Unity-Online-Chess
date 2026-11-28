@@ -29,6 +29,21 @@ namespace ChessClient.UI
             return (RectTransform)host.transform;
         }
 
+        /// <summary>A dimmed layer over the whole screen. It blocks clicks on everything below.</summary>
+        public static RectTransform CreateOverlay(RectTransform parent, string name)
+        {
+            var host = new GameObject(name, typeof(RectTransform), typeof(Image));
+            var rect = (RectTransform)host.transform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            host.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.6f);
+            return rect;
+        }
+
         /// <summary>Position is measured from the anchor, which is also used as the pivot.</summary>
         public static TextMeshProUGUI CreateLabel(
             RectTransform parent, string text, float fontSize, Vector2 anchor, Vector2 position, Vector2 size)

@@ -9,6 +9,7 @@ namespace ChessClient.Views
 
         private static Sprite _square;
         private static Sprite _disc;
+        private static Sprite _ring;
 
         /// <summary>A 1 x 1 unit square.</summary>
         public static Sprite Square
@@ -27,17 +28,40 @@ namespace ChessClient.Views
             {
                 if (_disc == null)
                 {
-                    float radius = DiscResolution / 2f;
-                    _disc = CreateSprite(DiscResolution, (x, y) =>
-                    {
-                        float dx = x + 0.5f - radius;
-                        float dy = y + 0.5f - radius;
-                        return Mathf.Clamp01(radius - Mathf.Sqrt(dx * dx + dy * dy));
-                    });
+                    _disc = CreateSprite(DiscResolution,
+                        (x, y) => Mathf.Clamp01(DiscResolution / 2f - DistanceToCenter(x, y)));
                 }
 
                 return _disc;
             }
+        }
+
+        /// <summary>A ring with an outer diameter of 1 unit.</summary>
+        public static Sprite Ring
+        {
+            get
+            {
+                if (_ring == null)
+                {
+                    float outer = DiscResolution / 2f;
+                    float inner = outer * 0.84f;
+                    _ring = CreateSprite(DiscResolution, (x, y) =>
+                    {
+                        float distance = DistanceToCenter(x, y);
+                        return Mathf.Clamp01(outer - distance) * Mathf.Clamp01(distance - inner);
+                    });
+                }
+
+                return _ring;
+            }
+        }
+
+        // Distance in pixels from the middle of a pixel to the middle of a round sprite.
+        private static float DistanceToCenter(int x, int y)
+        {
+            float dx = x + 0.5f - DiscResolution / 2f;
+            float dy = y + 0.5f - DiscResolution / 2f;
+            return Mathf.Sqrt(dx * dx + dy * dy);
         }
 
         private static Sprite CreateSprite(int resolution, System.Func<int, int, float> alpha)

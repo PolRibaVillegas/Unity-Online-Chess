@@ -1,6 +1,7 @@
 using System;
 using Chess.Core;
 using ChessClient.App;
+using ChessClient.Game;
 using ChessClient.UI;
 using ChessClient.Views;
 using UnityEngine;
@@ -8,8 +9,7 @@ using UnityEngine;
 namespace ChessClient.Screens
 {
     /// <summary>
-    /// Sets up the Game scene: creates the game, shows it on the board and keeps the camera framed.
-    /// Moving pieces arrives with the game controller in the next steps.
+    /// Sets up the Game scene: creates the game, the board and the controller, and keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
     {
@@ -21,6 +21,7 @@ namespace ChessClient.Screens
 
         private GameState _game;
         private BoardView _boardView;
+        private GameController _controller;
         private Camera _camera;
 
         private void Start()
@@ -30,12 +31,15 @@ namespace ChessClient.Screens
 
             _boardView = new GameObject(nameof(BoardView)).AddComponent<BoardView>();
             _boardView.Build(_game.Board.Width, _game.Board.Height);
-            _boardView.Show(_game.Board);
 
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
             var topLeft = new Vector2(0f, 1f);
             UiFactory.CreateButton(canvas, "Flip board", topLeft, new Vector2(30f, -30f), _boardView.Flip);
             UiFactory.CreateButton(canvas, "Back to menu", topLeft, new Vector2(30f, -120f), AppFlow.Instance.GoToMain);
+
+            // Created last, so the picker covers the other buttons while it is open.
+            var picker = new PromotionPicker(canvas);
+            _controller = new GameController(_game, _boardView, picker);
         }
 
         private void LateUpdate()
