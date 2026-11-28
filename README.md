@@ -14,7 +14,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 |---|---|---|
 | 0 | Setup and tooling | Done |
 | 1 | `Chess.Core` rules library | Done |
-| 2 | Unity offline prototype (hot-seat) | Next |
+| 2 | Unity offline prototype (hot-seat) | In progress |
 | 3 | Server skeleton and protocol | Pending |
 | 4 | Accounts and login | Pending |
 | 5 | Main scene and matchmaking | Pending |
@@ -82,6 +82,14 @@ dotnet build
 
 1. In Unity Hub, add the `client/` folder and open it with Unity 6000.4.1f1.
 2. Check **Edit > Project Settings > Player > Windows tab > Other Settings > Configuration**: Scripting Backend is **Mono** and Api Compatibility Level is **.NET Standard 2.1**.
+
+### First-time Unity setup
+
+1. Import the TextMeshPro resources: **Window > TextMeshPro > Import TMP Essential Resources**.
+2. Create the scenes: **Chess > Create Phase 2 Scenes**. It also adds them to the build settings.
+3. Open the `Boot` scene and press Play.
+
+To start from a specific position while testing, set **Start Fen** on the `GameScreen` object in the `Game` scene. Clear it before committing the scene.
 
 ### Tests
 

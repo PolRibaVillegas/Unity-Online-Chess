@@ -1,0 +1,84 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.UI;
+
+namespace ChessClient.UI
+{
+    /// <summary>
+    /// Builds the simple placeholder UI from code, so the scenes need no manual wiring.
+    /// </summary>
+    public static class UiFactory
+    {
+        private static readonly Vector2 ReferenceResolution = new Vector2(1920f, 1080f);
+
+        public static RectTransform CreateCanvas(string name)
+        {
+            EnsureEventSystem();
+
+            var host = new GameObject(name, typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            host.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+
+            var scaler = host.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = ReferenceResolution;
+            scaler.matchWidthOrHeight = 0.5f;
+
+            return (RectTransform)host.transform;
+        }
+
+        /// <summary>Position is measured from the anchor, which is also used as the pivot.</summary>
+        public static TextMeshProUGUI CreateLabel(
+            RectTransform parent, string text, float fontSize, Vector2 anchor, Vector2 position, Vector2 size)
+        {
+            var host = new GameObject("Label", typeof(RectTransform));
+            Place((RectTransform)host.transform, parent, anchor, position, size);
+
+            var label = host.AddComponent<TextMeshProUGUI>();
+            label.text = text;
+            label.fontSize = fontSize;
+            label.alignment = TextAlignmentOptions.Center;
+            label.raycastTarget = false;
+            return label;
+        }
+
+        public static Button CreateButton(
+            RectTransform parent, string text, Vector2 anchor, Vector2 position, UnityAction onClick)
+        {
+            var size = new Vector2(320f, 70f);
+            var host = new GameObject(text + " Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            var rect = (RectTransform)host.transform;
+            Place(rect, parent, anchor, position, size);
+
+            var button = host.GetComponent<Button>();
+            button.targetGraphic = host.GetComponent<Image>();
+            button.onClick.AddListener(onClick);
+
+            var center = new Vector2(0.5f, 0.5f);
+            CreateLabel(rect, text, 32f, center, Vector2.zero, size).color = Color.black;
+            return button;
+        }
+
+        private static void Place(
+            RectTransform rect, RectTransform parent, Vector2 anchor, Vector2 position, Vector2 size)
+        {
+            rect.SetParent(parent, false);
+            rect.anchorMin = anchor;
+            rect.anchorMax = anchor;
+            rect.pivot = anchor;
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
+        }
+
+        // The project uses only the new Input System, so the UI needs its input module.
+        private static void EnsureEventSystem()
+        {
+            if (EventSystem.current != null) return;
+
+            var host = new GameObject("EventSystem", typeof(EventSystem));
+            host.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
+        }
+    }
+}
