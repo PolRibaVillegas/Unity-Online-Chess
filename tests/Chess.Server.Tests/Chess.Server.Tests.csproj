@@ -18,6 +18,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <!-- The Unity client's networking code that does not use Unity, tested here against the real server. -->
+  <ItemGroup>
+    <Compile Include="..\..\client\Assets\Scripts\Net\Core\*.cs" LinkBase="ClientNet" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Chess.Server\Chess.Server.csproj" />
   </ItemGroup>

@@ -1,0 +1,128 @@
+using System;
+using System.Globalization;
+using Chess.Protocol;
+using UnityEngine;
+
+namespace ChessClient.Net
+{
+    /// <summary>
+    /// The game's connection to the server. It lives on the AppFlow object, so it survives
+    /// scene changes. The network runs in the background; this component moves what happens
+    /// there to the main thread, so every event and handler here may use Unity APIs.
+    /// Use it from the main thread only.
+    /// </summary>
+    public sealed class NetworkClient : MonoBehaviour
+    {
+        /// <summary>A configurable address arrives with deployment (Phase 10).</summary>
+        public const string DefaultServerAddress = "ws://localhost:5260/ws";
+
+        private ServerConnection _connection;
+        private string _address;
+        private long _lastRequestId;
+
+        public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
+
+        /// <summary>The latest round trip time, or null until one is measured on this connection.</summary>
+        public int? LatencyMs { get; private set; }
+
+        /// <summary>Handlers for received messages. Pong is handled internally.</summary>
+        public MessageRouter Messages { get; } = new MessageRouter(problem => Debug.LogWarning("[Net] " + problem));
+
+        public event Action<ConnectionState> StateChanged;
+
+        public event Action<int> LatencyChanged;
+
+        public void Connect(string address)
+        {
+            var uri = new Uri(address);
+            Disconnect();
+
+            _address = address;
+            _connection = new ServerConnection(uri, new ConnectionSettings());
+            _connection.Start();
+        }
+
+        public void Disconnect()
+        {
+            if (_connection == null) return;
+
+            // Its remaining events are dropped with it. The close finishes in the background.
+            _connection.StopAsync();
+            _connection = null;
+            SetState(ConnectionState.Disconnected);
+        }
+
+        /// <summary>
+        /// Sends a request. Returns its id, which the reply copies,
+        /// or null when there is no connection and nothing was sent.
+        /// </summary>
+        public string Send(string type, object payload = null)
+        {
+            if (_connection == null || State != ConnectionState.Connected) return null;
+
+            string id = "r" + (++_lastRequestId).ToString(CultureInfo.InvariantCulture);
+            return _connection.Send(ProtocolCodec.Encode(type, id, payload)) ? id : null;
+        }
+
+        private void Update()
+        {
+            ServerConnection current = _connection;
+
+            // A handler may disconnect or reconnect, which ends the loop.
+            while (current != null && current == _connection && current.Events.TryDequeue(out NetworkEvent next))
+            {
+                Process(next);
+            }
+        }
+
+        private void OnApplicationQuit()
+        {
+            // A short wait lets the close reach the server. The work runs off the main thread,
+            // so waiting here cannot deadlock.
+            _connection?.StopAsync().Wait(TimeSpan.FromSeconds(1));
+        }
+
+        private void OnDestroy() => Disconnect();
+
+        private void Process(NetworkEvent next)
+        {
+            switch (next.Kind)
+            {
+                case NetworkEventKind.StateChanged:
+                    LogState(next);
+                    SetState(next.State);
+                    break;
+
+                case NetworkEventKind.MessageReceived:
+                    Messages.Dispatch(next.Message);
+                    break;
+
+                case NetworkEventKind.LatencyMeasured:
+                    // Only the first one is logged, to keep the Console readable.
+                    if (LatencyMs == null) Debug.Log($"[Net] Latency: {next.LatencyMs} ms.");
+                    LatencyMs = next.LatencyMs;
+                    LatencyChanged?.Invoke(next.LatencyMs);
+                    break;
+
+                case NetworkEventKind.Problem:
+                    Debug.LogWarning("[Net] " + next.Detail);
+                    break;
+            }
+        }
+
+        private void LogState(NetworkEvent change)
+        {
+            string detail = change.Detail == null ? "" : " " + change.Detail;
+            Debug.Log($"[Net] {change.State} ({_address}).{detail}");
+        }
+
+        private void SetState(ConnectionState state)
+        {
+            if (State == state) return;
+
+            State = state;
+            if (state != ConnectionState.Connected) LatencyMs = null;
+            StateChanged?.Invoke(state);
+        }
+    }
+}

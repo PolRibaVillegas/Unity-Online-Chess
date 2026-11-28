@@ -43,10 +43,18 @@ A connection dropped for being silent, or for not reading its messages, gets no 
 
 ## Heartbeat
 
-- The client sends `ping` every 5 seconds, and the server answers with `pong`. The client measures latency from this round trip. (The Unity side is not built yet.)
+- The client sends `ping` every 5 seconds, and the server answers with `pong`. The client measures latency from this round trip.
 - The server drops a connection after 15 seconds without a complete incoming message. Any message counts, not only `ping`.
 
 These limits are in the `WebSocket` section of `src/Chess.Server/appsettings.json`.
+
+## Client behavior
+
+- The client also drops a connection after 15 seconds without any message from the server.
+- It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection that received something.
+- Messages are not kept while disconnected, because an old request could be wrong after reconnecting.
+
+The client's timings are in `ConnectionSettings`.
 
 ## Version
 

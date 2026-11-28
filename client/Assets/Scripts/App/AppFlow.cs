@@ -1,3 +1,4 @@
+using ChessClient.Net;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -14,6 +15,9 @@ namespace ChessClient.App
         /// <summary>Null while nobody is logged in.</summary>
         public PlayerSession Session { get; private set; }
 
+        /// <summary>The server connection. It stays across scene changes.</summary>
+        public NetworkClient Network { get; private set; }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Create()
         {
@@ -22,6 +26,10 @@ namespace ChessClient.App
             var host = new GameObject(nameof(AppFlow));
             Instance = host.AddComponent<AppFlow>();
             DontDestroyOnLoad(host);
+
+            // Connects at once for now. The local game works with or without a server.
+            Instance.Network = host.AddComponent<NetworkClient>();
+            Instance.Network.Connect(NetworkClient.DefaultServerAddress);
         }
 
         public void LogIn(PlayerSession session)

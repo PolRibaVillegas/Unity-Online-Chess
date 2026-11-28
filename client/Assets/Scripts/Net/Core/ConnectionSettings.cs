@@ -1,0 +1,30 @@
+// Also compiled by tests/Chess.Server.Tests: no Unity APIs here.
+#nullable disable
+
+using System;
+
+namespace ChessClient.Net
+{
+    /// <summary>Timings and limits of the client connection. See docs/protocol.md.</summary>
+    public sealed class ConnectionSettings
+    {
+        public TimeSpan PingInterval { get; set; } = TimeSpan.FromSeconds(5);
+
+        /// <summary>The server counts as lost when nothing arrives for this long.</summary>
+        public TimeSpan ReceiveTimeout { get; set; } = TimeSpan.FromSeconds(15);
+
+        public TimeSpan ConnectTimeout { get; set; } = TimeSpan.FromSeconds(5);
+
+        public TimeSpan SendTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+        /// <summary>How long a deliberate disconnect waits for each part of the close.</summary>
+        public TimeSpan CloseTimeout { get; set; } = TimeSpan.FromSeconds(1);
+
+        public TimeSpan FirstReconnectDelay { get; set; } = TimeSpan.FromSeconds(1);
+
+        public TimeSpan MaxReconnectDelay { get; set; } = TimeSpan.FromSeconds(30);
+
+        /// <summary>Largest message accepted from the server, in bytes.</summary>
+        public int MaxMessageBytes { get; set; } = 256 * 1024;
+    }
+}

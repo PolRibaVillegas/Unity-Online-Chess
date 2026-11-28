@@ -111,7 +111,7 @@ dotnet test
 dotnet test --filter "FullyQualifiedName!~PerftTests"
 ```
 
-`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages) and the connection tests, which start the server on a free local port. The message format is described in [`docs/protocol.md`](docs/protocol.md).
+`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages) the connection tests, which start the server on a free local port, and tests of the client networking code in `client/Assets/Scripts/Net/Core/`, which does not use Unity APIs. The message format is described in [`docs/protocol.md`](docs/protocol.md).
 
 ## Chess.Core
 
