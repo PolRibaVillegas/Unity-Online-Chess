@@ -14,8 +14,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 |---|---|---|
 | 0 | Setup and tooling | Done |
 | 1 | `Chess.Core` rules library | Done |
-| 2 | Unity offline prototype (hot-seat) | In progress |
-| 3 | Server skeleton and protocol | Pending |
+| 2 | Unity offline prototype (hot-seat) | Done |
+| 3 | Server skeleton and protocol | Next |
 | 4 | Accounts and login | Pending |
 | 5 | Main scene and matchmaking | Pending |
 | 6 | Authoritative match | Pending |
