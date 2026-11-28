@@ -127,6 +127,47 @@ public class ClientConnectionTests
     }
 
     [Fact]
+    public async Task NoServer_GivesUpAfterTheRetryLimit()
+    {
+        await using var client = new TestConnection(UnusedAddress(), new ConnectionSettings
+        {
+            ConnectTimeout = TimeSpan.FromSeconds(1),
+            FirstReconnectDelay = TimeSpan.FromMilliseconds(100),
+            MaxReconnectAttempts = 2
+        });
+        int waits = 0;
+
+        NetworkEvent end = await client.WaitForAsync(e =>
+        {
+            if (e.State == ConnectionState.WaitingToReconnect) waits++;
+            return e.Kind == NetworkEventKind.StateChanged && e.State == ConnectionState.Disconnected;
+        });
+
+        Assert.Equal(2, waits);
+        Assert.Contains("Gave up after 2 retries", end.Detail);
+    }
+
+    [Fact]
+    public async Task SuccessfulConnection_StartsTheRetryCountOver()
+    {
+        // The server drops this quiet client again and again.
+        await using var server = await RunningServer.StartAsync(heartbeatTimeout: "00:00:01");
+        await using var client = new TestConnection(server.SocketAddress, new ConnectionSettings
+        {
+            PingInterval = TimeSpan.FromSeconds(30),
+            ReceiveTimeout = TimeSpan.FromSeconds(30),
+            FirstReconnectDelay = TimeSpan.FromMilliseconds(100),
+            MaxReconnectAttempts = 1
+        });
+
+        // With a single retry, a third connection is only possible if the count started over.
+        for (int connection = 0; connection < 3; connection++)
+        {
+            await client.WaitForStateAsync(ConnectionState.Connected);
+        }
+    }
+
+    [Fact]
     public async Task Stop_EndsTheWaitBetweenAttempts()
     {
         await using var client = new TestConnection(UnusedAddress(), new ConnectionSettings

@@ -15,7 +15,7 @@ namespace ChessClient.Net
 {
     /// <summary>
     /// Keeps a WebSocket connection to the server: connects, sends the heartbeat and
-    /// reconnects until stopped. It runs on background threads and uses no Unity API.
+    /// reconnects until stopped or out of retries. It runs on background threads and uses no Unity API.
     /// Everything it has to report goes into <see cref="Events"/>.
     /// </summary>
     public sealed class ServerConnection
@@ -69,6 +69,7 @@ namespace ChessClient.Net
         {
             var backoff = new ReconnectBackoff(_settings.FirstReconnectDelay, _settings.MaxReconnectDelay);
             string finalDetail = null;
+            int retries = 0;
             try
             {
                 while (!_stop.IsCancellationRequested)
@@ -79,11 +80,23 @@ namespace ChessClient.Net
                     if (_stop.IsCancellationRequested) break;
 
                     // Only a connection that delivered something counts as a success.
-                    if (result.ReceivedAnything) backoff.Reset();
+                    if (result.ReceivedAnything)
+                    {
+                        backoff.Reset();
+                        retries = 0;
+                    }
 
+                    if (retries >= _settings.MaxReconnectAttempts)
+                    {
+                        finalDetail = $"{result.Reason} Gave up after {retries} retries.";
+                        break;
+                    }
+
+                    retries++;
                     TimeSpan delay = backoff.NextDelay();
                     Publish(NetworkEvent.StateChanged(ConnectionState.WaitingToReconnect,
-                        $"{result.Reason} Retrying in {delay.TotalSeconds:0.0} s."));
+                        $"{result.Reason} Retry {retries} of {_settings.MaxReconnectAttempts} " +
+                        $"in {delay.TotalSeconds:0.0} s."));
 
                     // Phase 4 must not reconnect after the server replaces this login with a newer one.
                     await Task.Delay(delay, _stop.Token);

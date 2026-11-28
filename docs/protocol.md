@@ -52,6 +52,7 @@ These limits are in the `WebSocket` section of `src/Chess.Server/appsettings.jso
 
 - The client also drops a connection after 15 seconds without any message from the server.
 - It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection that received something.
+- After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection that received something.
 - Messages are not kept while disconnected, because an old request could be wrong after reconnecting.
 
 The client's timings are in `ConnectionSettings`.

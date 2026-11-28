@@ -24,6 +24,12 @@ namespace ChessClient.Net
 
         public TimeSpan MaxReconnectDelay { get; set; } = TimeSpan.FromSeconds(30);
 
+        /// <summary>
+        /// Retries in a row before giving up. The count starts over after a connection that
+        /// received something. With the default delays, ten retries wait about three minutes.
+        /// </summary>
+        public int MaxReconnectAttempts { get; set; } = 10;
+
         /// <summary>Largest message accepted from the server, in bytes.</summary>
         public int MaxMessageBytes { get; set; } = 256 * 1024;
     }

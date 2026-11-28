@@ -42,6 +42,16 @@ namespace ChessClient.Net
             _connection.Start();
         }
 
+        /// <summary>
+        /// Starts over with the last address, for example after the retries ran out.
+        /// In the editor it is also in this component's context menu, in Play mode.
+        /// </summary>
+        [ContextMenu("Reconnect")]
+        public void Reconnect()
+        {
+            if (_address != null) Connect(_address);
+        }
+
         public void Disconnect()
         {
             if (_connection == null) return;
@@ -113,7 +123,11 @@ namespace ChessClient.Net
         private void LogState(NetworkEvent change)
         {
             string detail = change.Detail == null ? "" : " " + change.Detail;
-            Debug.Log($"[Net] {change.State} ({_address}).{detail}");
+            string line = $"[Net] {change.State} ({_address}).{detail}";
+
+            // A disconnect that nobody asked for comes with an explanation, such as giving up.
+            if (change.State == ConnectionState.Disconnected && change.Detail != null) Debug.LogWarning(line);
+            else Debug.Log(line);
         }
 
         private void SetState(ConnectionState state)
