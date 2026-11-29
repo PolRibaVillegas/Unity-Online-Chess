@@ -1,3 +1,4 @@
+using Chess.Server.Data;
 using Chess.Server.Networking;
 
 namespace Chess.Server;
@@ -13,6 +14,8 @@ public static class ServerApp
             .Bind(builder.Configuration.GetSection(WebSocketServerOptions.SectionName))
             .Validate(options => options.IsValid(), "Every value in the WebSocket section must be greater than zero.")
             .ValidateOnStart();
+
+        builder.Services.AddChessDatabase(builder.Configuration);
 
         builder.Services.AddSingleton<MessageDispatcher>();
         builder.Services.AddSingleton<ConnectionManager>();

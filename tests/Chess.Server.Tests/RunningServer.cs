@@ -10,11 +10,13 @@ namespace Chess.Server.Tests;
 internal sealed class RunningServer : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private readonly TestDatabase _database;
     private readonly Channel<DisconnectReason> _disconnects = Channel.CreateUnbounded<DisconnectReason>();
 
-    private RunningServer(WebApplication app)
+    private RunningServer(WebApplication app, TestDatabase database)
     {
         _app = app;
+        _database = database;
         Connections = app.Services.GetRequiredService<ConnectionManager>();
         Connections.Disconnected += (_, reason) => _disconnects.Writer.TryWrite(reason);
     }
@@ -28,14 +30,16 @@ internal sealed class RunningServer : IAsyncDisposable
     /// <param name="heartbeatTimeout">The default is long, so that it cannot affect unrelated tests.</param>
     public static async Task<RunningServer> StartAsync(string heartbeatTimeout = "00:00:30")
     {
+        var database = new TestDatabase();
         WebApplication app = ServerApp.Create(new[]
         {
+            database.ServerArgument,
             "--urls=http://127.0.0.1:0",
             "--WebSocket:HeartbeatTimeout=" + heartbeatTimeout,
             "--WebSocket:CloseTimeout=00:00:02",
             "--WebSocket:MaxMessageBytes=8192"
         });
-        var server = new RunningServer(app);
+        var server = new RunningServer(app, database);
         await app.StartAsync();
         return server;
     }
@@ -63,5 +67,6 @@ internal sealed class RunningServer : IAsyncDisposable
     {
         await _app.StopAsync();
         await _app.DisposeAsync();
+        _database.Dispose();
     }
 }

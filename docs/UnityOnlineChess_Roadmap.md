@@ -250,8 +250,8 @@ Every message is versioned through a protocol version number sent on connect. Fu
 
 ## 5. Server data model (first draft)
 
-- **Users:** Id, Username (unique, case-insensitive), Email (unique, normalized), Elo, CreatedAt
-- **LoginRequests:** Id, Email, CodeHash, ExpiresAt, Attempts, Consumed
+- **Users:** Id, Username (unique, case-insensitive), UsernameNormalized (lowercase copy with the unique index), Email (unique, normalized), Elo, CreatedAt
+- **LoginRequests:** Id, Email, Username (kept until a new user is verified), CodeHash, CreatedAt, ExpiresAt, Attempts, Consumed
 - **Sessions:** Id, UserId, TokenHash, CreatedAt, ExpiresAt, Revoked
 - **Matches:** see Phase 8
 

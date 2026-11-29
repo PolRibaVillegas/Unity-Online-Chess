@@ -30,7 +30,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 - **Server:** ASP.NET Core on .NET 11, WebSockets with JSON messages, HTTP endpoints for login.
 - **Shared code:** `Chess.Core` (rules) and `Chess.Protocol` (message definitions), both `netstandard2.1` with C# 9 so Unity can load them.
 - **Tests:** xUnit.
-- **Database (planned):** SQLite through EF Core.
+- **Database:** SQLite through EF Core.
 
 ## Repository layout
 
@@ -85,6 +85,21 @@ dotnet run --project src/Chess.Server
 ```
 
 It listens on `http://localhost:5260`, with the WebSocket endpoint at `/ws`. Stop it with Ctrl+C. To see every received message in the log, add `-- --Logging:LogLevel:Chess.Server=Debug`.
+
+### Database
+
+The server keeps its data in SQLite, by default in `src/Chess.Server/App_Data/chess.db`, which Git ignores. The `Database:Path` setting changes the location; a relative path starts at the server's content root, which is the project folder under `dotnet run`. The server logs the full path when it starts, and creates or updates the schema by applying the EF Core migrations.
+
+To reset the database, stop the server and delete the `App_Data` folder.
+
+After changing an entity or `ChessDbContext`, add a migration, review it and commit it:
+
+```powershell
+dotnet tool restore
+dotnet ef migrations add <Name> --project src/Chess.Server --output-dir Data/Migrations
+```
+
+If the server is killed while applying a migration, the next start can wait forever for a lock that was left behind. With the server stopped, delete the database (in development), or delete the `__EFMigrationsLock` table with a SQLite tool to keep the data.
 
 ### Open the client
 

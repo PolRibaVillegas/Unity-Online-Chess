@@ -68,6 +68,7 @@ artifacts/
 publish/
 
 # ---------- Server runtime and secrets ----------
+src/Chess.Server/App_Data/
 *.db
 *.db-shm
 *.db-wal
