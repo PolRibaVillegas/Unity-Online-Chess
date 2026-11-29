@@ -57,6 +57,42 @@ These limits are in the `WebSocket` section of `src/Chess.Server/appsettings.jso
 
 The client's timings are in `ConnectionSettings`.
 
+## Login (HTTP)
+
+Login uses HTTP (`http://localhost:5260` in development). The body definitions and error codes are in `src/Chess.Protocol/Auth`. Client and server encode them with `ProtocolCodec.EncodeBody` and `TryDecodeBody`. Requests need `Content-Type: application/json` and at most 4 KB of UTF-8.
+
+| Request (`POST`) | Body | Success |
+|---|---|---|
+| `/auth/request` | `email` | 200 `{ "expiresInSeconds": 240 }` |
+| `/auth/verify` | `email`, `code`, and `username` only when asked | 200 `token`, `expiresAt` (Unix milliseconds), `username`, `elo` |
+| `/auth/logout` | none; header `Authorization: Bearer <token>` | 204, also for an unknown or ended session |
+
+The flow:
+
+1. The client requests a code. The reply does not say whether the email has an account.
+2. It sends the code. An existing player gets a session.
+3. A new player gets `username_required`, and sends the same code again with a `username`. If that name is invalid or taken, the code stays usable until it expires.
+
+Only the newest code of an email works. It lasts 4 minutes, can be used once, and stops working after the fifth wrong guess. A session lasts 30 days from login. Restarting the server cancels pending codes (they then count as wrong) but keeps sessions.
+
+A failure has a body such as `{ "error": "invalid_code", "attemptsLeft": 3 }`:
+
+| `error` | Status | Meaning |
+|---|---|---|
+| `invalid_request` | 400 | Not the expected JSON, or the code is not 6 digits |
+| `invalid_email` | 400 | Not an accepted address (only ASCII ones are) |
+| `no_active_code` | 400 | No code was requested, or it was already used |
+| `code_expired` | 400 | The code is older than 4 minutes |
+| `invalid_code` | 400 | Wrong code; `attemptsLeft` says how many tries remain |
+| `too_many_attempts` | 400 | Five wrong guesses; request a new code |
+| `username_required` | 409 | Right code, new account |
+| `invalid_username` | 400 | Must be 3–16 characters: `A-Z`, `a-z`, `0-9`, `_` |
+| `username_taken` | 409 | Capitals do not make a name different |
+| `unauthorized` | 401 | Logout without a token |
+| `rate_limited` | 429 | `retryAfterSeconds` and the `Retry-After` header say how long to wait |
+
+Rate limits: one code per email per minute and 5 per hour, 20 code requests per IP address per hour, and 30 calls to `/auth/verify` per IP address per 10 minutes. Refused calls are not counted. The counts are kept in memory.
+
 ## Version
 
 `ProtocolInfo.Version` will be sent in the `auth` payload (Phase 4). The server will reject old versions from Phase 9.

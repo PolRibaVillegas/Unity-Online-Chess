@@ -35,7 +35,6 @@ public sealed class ChessDbContext : DbContext
         modelBuilder.Entity<LoginRequest>(request =>
         {
             request.Property(r => r.Email).HasMaxLength(User.MaxEmailLength);
-            request.Property(r => r.Username).HasMaxLength(User.MaxUsernameLength);
             request.HasIndex(r => new { r.Email, r.CreatedAt });
         });
 

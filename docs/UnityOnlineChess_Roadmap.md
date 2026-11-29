@@ -137,16 +137,16 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 **Server**
 - Tables: `Users (Id, Username, Email, Elo, CreatedAt)`, `LoginRequests`, `Sessions`.
-- `POST /auth/request { email, username? }`: if the email is unknown, `username` is required (registration). Creates a login request with a random 6-digit code. Only the **hash** of the code is stored. Expires after 4 minutes.
-- `POST /auth/verify { email, code }`: max 5 attempts per request, single use, returns a session token. A new user is created only after a successful verification.
-- Session token: 32 random bytes, stored **hashed**, valid about 30 days, revocable. `POST /auth/logout`.
-- Rate limiting per email and per IP on code requests.
+- `POST /auth/request { email }`: creates a login request with a random 6-digit code and emails it. The reply is the same whether or not the email has an account. A new code replaces the earlier one. Only a **keyed hash** of the code is stored. Expires after 4 minutes.
+- `POST /auth/verify { email, code, username? }`: max 5 attempts per request, single use, returns a session token. For a new email, the reply to a correct code without a username is `username_required`, and the same code is sent again with one. A new user is created only after a successful verification.
+- Session token: 32 random bytes, stored **hashed**, valid 30 days from login (use does not extend it), revocable. `POST /auth/logout` ends that session only; a new login keeps the others.
+- Rate limiting per email and per IP on code requests, and per IP on code checks.
 - `IEmailSender` interface. Development implementation: `ConsoleEmailSender` prints the code in the server console. Later: a real provider (Resend, Brevo, etc.). The email text includes the time and requesting IP.
 - Username rules: 3–16 characters, letters, digits and underscore, case-insensitive unique.
 - WebSocket authentication: the first message after connecting is `auth { token }`. The token is not placed in the URL. One active connection per account (a new connection replaces the old one).
 
 **Client**
-- `Login` scene: email field, username field (for new users), "send code" button, code entry with a visible countdown (4:00), error messages.
+- `Login` scene: email field, "send code" button, username field (shown to new users after the code), code entry with a visible countdown (4:00), error messages.
 - Store the session token in `Application.persistentDataPath`. Automatic login on startup if the token is valid.
 
 **DoD:** register a new account, log out, log in again with a code, restart the game and get logged in automatically, and expired or wrong codes are rejected properly.
@@ -251,7 +251,7 @@ Every message is versioned through a protocol version number sent on connect. Fu
 ## 5. Server data model (first draft)
 
 - **Users:** Id, Username (unique, case-insensitive), UsernameNormalized (lowercase copy with the unique index), Email (unique, normalized), Elo, CreatedAt
-- **LoginRequests:** Id, Email, Username (kept until a new user is verified), CodeHash, CreatedAt, ExpiresAt, Attempts, Consumed
+- **LoginRequests:** Id, Email, CodeHash, CreatedAt, ExpiresAt, Attempts, Consumed
 - **Sessions:** Id, UserId, TokenHash, CreatedAt, ExpiresAt, Revoked
 - **Matches:** see Phase 8
 

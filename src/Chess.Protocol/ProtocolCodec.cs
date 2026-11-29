@@ -42,36 +42,7 @@ namespace Chess.Protocol
         {
             envelope = null;
 
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                error = "The message is empty.";
-                return false;
-            }
-
-            JObject json;
-            try
-            {
-                using (var reader = new JsonTextReader(new StringReader(text)))
-                {
-                    // Without this, text that looks like a date would be rewritten.
-                    reader.DateParseHandling = DateParseHandling.None;
-                    reader.MaxDepth = MaxDepth;
-
-                    json = JObject.Load(reader);
-
-                    if (reader.Read())
-                    {
-                        error = "There is extra content after the message.";
-                        return false;
-                    }
-                }
-            }
-            // Deliberately broad: no input may make the caller throw.
-            catch (Exception exception)
-            {
-                error = "The message is not a valid JSON object: " + exception.Message;
-                return false;
-            }
+            if (!TryParseObject(text, out JObject json, out error)) return false;
 
             JToken type = json["type"];
             if (type == null || type.Type != JTokenType.String || ((string)type).Length == 0)
@@ -108,15 +79,77 @@ namespace Chess.Protocol
         {
             if (envelope == null) throw new ArgumentNullException(nameof(envelope));
 
+            return TryConvert(envelope.Payload, out payload);
+        }
+
+        /// <summary>Writes the JSON body of an HTTP request or reply, which has no envelope.</summary>
+        public static string EncodeBody(object body)
+        {
+            if (body == null) throw new ArgumentNullException(nameof(body));
+
+            return JObject.FromObject(body, CreateSerializer()).ToString(Formatting.None);
+        }
+
+        /// <summary>
+        /// Reads the JSON body of an HTTP request or reply, with the same rules as
+        /// <see cref="TryReadPayload{T}"/>.
+        /// </summary>
+        public static bool TryDecodeBody<T>(string text, out T body) where T : class
+        {
+            body = null;
+
+            return TryParseObject(text, out JObject json, out _) && TryConvert(json, out body);
+        }
+
+        private static bool TryParseObject(string text, out JObject json, out string error)
+        {
+            json = null;
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                error = "The message is empty.";
+                return false;
+            }
+
             try
             {
-                payload = envelope.Payload.ToObject<T>(CreateSerializer());
-                return payload != null;
+                using (var reader = new JsonTextReader(new StringReader(text)))
+                {
+                    // Without this, text that looks like a date would be rewritten.
+                    reader.DateParseHandling = DateParseHandling.None;
+                    reader.MaxDepth = MaxDepth;
+
+                    json = JObject.Load(reader);
+
+                    if (reader.Read())
+                    {
+                        error = "There is extra content after the message.";
+                        return false;
+                    }
+                }
             }
-            // Deliberately broad, for the same reason as in TryDecode.
+            // Deliberately broad: no input may make the caller throw.
+            catch (Exception exception)
+            {
+                error = "The message is not a valid JSON object: " + exception.Message;
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+
+        private static bool TryConvert<T>(JObject json, out T value) where T : class
+        {
+            try
+            {
+                value = json.ToObject<T>(CreateSerializer());
+                return value != null;
+            }
+            // Deliberately broad, for the same reason as in TryParseObject.
             catch (Exception)
             {
-                payload = null;
+                value = null;
                 return false;
             }
         }

@@ -8,11 +8,9 @@ public sealed class LoginRequest
     {
     }
 
-    public LoginRequest(
-        string email, string? username, byte[] codeHash, DateTimeOffset createdAt, DateTimeOffset expiresAt)
+    public LoginRequest(string email, byte[] codeHash, DateTimeOffset createdAt, DateTimeOffset expiresAt)
     {
         Email = AccountNormalizer.Email(email);
-        Username = username;
         CodeHash = codeHash;
         CreatedAt = createdAt;
         ExpiresAt = expiresAt;
@@ -22,9 +20,6 @@ public sealed class LoginRequest
 
     public string Email { get; private set; } = null!;
 
-    /// <summary>The name asked for by a new player, kept until the code is verified. Otherwise null.</summary>
-    public string? Username { get; private set; }
-
     public byte[] CodeHash { get; private set; } = null!;
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -33,5 +28,6 @@ public sealed class LoginRequest
 
     public int Attempts { get; set; }
 
+    /// <summary>The code can no longer be used: it logged someone in, or a newer one replaced it.</summary>
     public bool Consumed { get; set; }
 }

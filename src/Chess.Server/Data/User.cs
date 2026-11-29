@@ -1,11 +1,13 @@
+using Chess.Protocol.Auth;
+
 namespace Chess.Server.Data;
 
 /// <summary>A registered account. It is created only after its email has been verified.</summary>
 public sealed class User
 {
     public const int StartingElo = 1200;
-    public const int MaxUsernameLength = 16;
-    public const int MaxEmailLength = 254;
+    public const int MaxUsernameLength = AccountRules.MaxUsernameLength;
+    public const int MaxEmailLength = AccountRules.MaxEmailLength;
 
     // For EF Core, which fills the properties when it loads a row.
     private User()

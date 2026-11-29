@@ -118,11 +118,11 @@ public sealed class DatabaseTests : IDisposable
         // Written with a +01:00 offset, to check that the same instant comes back.
         DateTimeOffset localNow = Now.ToOffset(TimeSpan.FromHours(1));
         await SaveAsync(app, new LoginRequest(
-            "old@example.com", null, new byte[] { 1 }, localNow.AddMinutes(-10), localNow.AddMinutes(-6)));
+            "old@example.com", new byte[] { 1 }, localNow.AddMinutes(-10), localNow.AddMinutes(-6)));
         await SaveAsync(app, new LoginRequest(
-            "late@example.com", "Late", new byte[] { 2 }, localNow, localNow.AddMinutes(4)));
+            "late@example.com", new byte[] { 2 }, localNow, localNow.AddMinutes(4)));
         await SaveAsync(app, new LoginRequest(
-            "soon@example.com", null, new byte[] { 3 }, localNow, localNow.AddMinutes(2)));
+            "soon@example.com", new byte[] { 3 }, localNow, localNow.AddMinutes(2)));
 
         await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
         ChessDbContext db = Context(scope);

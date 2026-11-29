@@ -101,6 +101,10 @@ dotnet ef migrations add <Name> --project src/Chess.Server --output-dir Data/Mig
 
 If the server is killed while applying a migration, the next start can wait forever for a lock that was left behind. With the server stopped, delete the database (in development), or delete the `__EFMigrationsLock` table with a SQLite tool to keep the data.
 
+### Login
+
+The login endpoints are described in [`docs/protocol.md`](docs/protocol.md). In development no email is sent: the server prints it, with the code, in its console. A real email sender must replace this before others play (Phase 10). Lifetimes and rate limits are in the `Auth` section of `appsettings.json`. Restarting the server clears the rate limits.
+
 ### Open the client
 
 1. In Unity Hub, add the `client/` folder and open it with Unity 6000.4.1f1.

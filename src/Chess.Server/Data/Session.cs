@@ -16,6 +16,13 @@ public sealed class Session
         ExpiresAt = expiresAt;
     }
 
+    /// <summary>For a user that may not be saved yet: both are then saved together.</summary>
+    public Session(User user, byte[] tokenHash, DateTimeOffset createdAt, DateTimeOffset expiresAt)
+        : this(user.Id, tokenHash, createdAt, expiresAt)
+    {
+        User = user;
+    }
+
     public int Id { get; private set; }
 
     public int UserId { get; private set; }

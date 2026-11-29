@@ -1,3 +1,4 @@
+using Chess.Server.Auth;
 using Chess.Server.Data;
 using Chess.Server.Networking;
 
@@ -6,7 +7,8 @@ namespace Chess.Server;
 /// <summary>Builds the server. Program runs it, and the tests start their own copy.</summary>
 public static class ServerApp
 {
-    public static WebApplication Create(string[] args)
+    /// <param name="configureServices">Lets the tests replace services, such as the clock.</param>
+    public static WebApplication Create(string[] args, Action<IServiceCollection>? configureServices = null)
     {
         WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -20,10 +22,15 @@ public static class ServerApp
         builder.Services.AddSingleton<MessageDispatcher>();
         builder.Services.AddSingleton<ConnectionManager>();
 
+        builder.Services.AddChessAuth(builder.Configuration);
+
+        configureServices?.Invoke(builder.Services);
+
         WebApplication app = builder.Build();
 
         app.UseWebSockets();
         app.MapGet("/", () => "Chess server is running.");
+        app.MapAuthEndpoints();
         app.Map("/ws", (HttpContext context, ConnectionManager connections) => connections.HandleAsync(context));
 
         // Close the sockets before the web server stops, so clients are told why.
