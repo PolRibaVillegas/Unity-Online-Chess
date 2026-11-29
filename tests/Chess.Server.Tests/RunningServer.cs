@@ -1,7 +1,14 @@
+using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using System.Threading.Channels;
+using Chess.Protocol;
+using Chess.Protocol.Auth;
+using Chess.Protocol.Messages;
+using Chess.Server.Auth;
+using Chess.Server.Data;
 using Chess.Server.Networking;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Chess.Server.Tests;
@@ -28,7 +35,9 @@ internal sealed class RunningServer : IAsyncDisposable
     public Uri SocketAddress => new UriBuilder(HttpAddress) { Scheme = "ws", Path = "/ws" }.Uri;
 
     /// <param name="heartbeatTimeout">The default is long, so that it cannot affect unrelated tests.</param>
-    public static async Task<RunningServer> StartAsync(string heartbeatTimeout = "00:00:30")
+    /// <param name="authenticationTimeout">Long by default, for the same reason.</param>
+    public static async Task<RunningServer> StartAsync(
+        string heartbeatTimeout = "00:00:30", string authenticationTimeout = "00:00:30")
     {
         var database = new TestDatabase();
         WebApplication app = ServerApp.Create(new[]
@@ -36,6 +45,7 @@ internal sealed class RunningServer : IAsyncDisposable
             database.ServerArgument,
             "--urls=http://127.0.0.1:0",
             "--WebSocket:HeartbeatTimeout=" + heartbeatTimeout,
+            "--WebSocket:AuthenticationTimeout=" + authenticationTimeout,
             "--WebSocket:CloseTimeout=00:00:02",
             "--WebSocket:MaxMessageBytes=8192"
         });
@@ -50,6 +60,57 @@ internal sealed class RunningServer : IAsyncDisposable
         using var timeout = TestClient.Timeout();
         await client.ConnectAsync(SocketAddress, timeout.Token);
         return client;
+    }
+
+    /// <summary>
+    /// Writes a new session straight into the database, without the email flow, and returns its token.
+    /// The account is created the first time a name is used.
+    /// </summary>
+    public async Task<string> CreateSessionAsync(
+        string username = "Tester", TimeSpan? lifetime = null, bool revoked = false)
+    {
+        await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
+        ChessDbContext db = scope.ServiceProvider.GetRequiredService<ChessDbContext>();
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+
+        string normalized = AccountNormalizer.Username(username);
+        User user = await db.Users.SingleOrDefaultAsync(u => u.UsernameNormalized == normalized)
+            ?? new User(username, normalized + "@example.com", now);
+        string token = Guid.NewGuid().ToString("N");
+        db.Sessions.Add(new Session(user, LoginSecrets.HashToken(token), now, now + (lifetime ?? TimeSpan.FromDays(30)))
+        {
+            Revoked = revoked
+        });
+        await db.SaveChangesAsync();
+
+        return token;
+    }
+
+    /// <summary>Makes every token check fail, like a database that has broken.</summary>
+    public async Task BreakSessionStorageAsync()
+    {
+        await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
+        ChessDbContext db = scope.ServiceProvider.GetRequiredService<ChessDbContext>();
+        await db.Database.ExecuteSqlRawAsync("DROP TABLE Sessions");
+    }
+
+    /// <summary>A raw connection that has logged in and read its "auth_ok".</summary>
+    public async Task<ClientWebSocket> ConnectAuthenticatedAsync(string? token = null)
+    {
+        token ??= await CreateSessionAsync();
+        ClientWebSocket client = await ConnectAsync();
+        await client.SendAuthAsync(token);
+        Assert.Equal(MessageTypes.AuthOk, (await client.ReceiveMessageAsync()).Type);
+        return client;
+    }
+
+    public async Task LogOutAsync(string token)
+    {
+        using var http = new HttpClient { BaseAddress = HttpAddress, Timeout = TimeSpan.FromSeconds(10) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, AuthRoutes.Logout);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using HttpResponseMessage response = await http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
     }
 
     /// <summary>Waits until the server has ended a connection, and returns why.</summary>

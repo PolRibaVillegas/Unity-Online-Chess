@@ -18,7 +18,8 @@ public class ClientConnectionTests
     {
         await using var server = await RunningServer.StartAsync();
         await using var client = new TestConnection(
-            server.SocketAddress, new ConnectionSettings { PingInterval = TimeSpan.FromMilliseconds(100) });
+            server.SocketAddress, new ConnectionSettings { PingInterval = TimeSpan.FromMilliseconds(100) },
+            await server.CreateSessionAsync());
 
         await client.WaitForStateAsync(ConnectionState.Connected);
 
@@ -33,14 +34,16 @@ public class ClientConnectionTests
     public async Task SentMessage_GetsItsReply()
     {
         await using var server = await RunningServer.StartAsync();
-        await using var client = new TestConnection(server.SocketAddress, new ConnectionSettings());
+        await using var client = new TestConnection(
+            server.SocketAddress, new ConnectionSettings(), await server.CreateSessionAsync());
         await client.WaitForStateAsync(ConnectionState.Connected);
 
         Assert.True(client.Connection.Send(
             ProtocolCodec.Encode(MessageTypes.Echo, "r1", new EchoPayload { Text = "hello" })));
 
-        NetworkEvent reply = await client.WaitForAsync(e => e.Kind == NetworkEventKind.MessageReceived);
-        Assert.Equal(MessageTypes.EchoReply, reply.Message.Type);
+        // "auth_ok" is also passed on, so the wait is for the reply itself.
+        NetworkEvent reply = await client.WaitForAsync(e =>
+            e.Kind == NetworkEventKind.MessageReceived && e.Message.Type == MessageTypes.EchoReply);
         Assert.Equal("r1", reply.Message.Id);
     }
 
@@ -48,7 +51,8 @@ public class ClientConnectionTests
     public async Task Stop_ClosesProperlyAndEndsDisconnected()
     {
         await using var server = await RunningServer.StartAsync();
-        await using var client = new TestConnection(server.SocketAddress, new ConnectionSettings());
+        await using var client = new TestConnection(
+            server.SocketAddress, new ConnectionSettings(), await server.CreateSessionAsync());
         await client.WaitForAsync(e => e.Kind == NetworkEventKind.LatencyMeasured);
 
         await client.Connection.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
@@ -62,7 +66,8 @@ public class ClientConnectionTests
     public async Task ServerShutdown_MakesTheClientWaitToReconnect()
     {
         await using var server = await RunningServer.StartAsync();
-        await using var client = new TestConnection(server.SocketAddress, new ConnectionSettings());
+        await using var client = new TestConnection(
+            server.SocketAddress, new ConnectionSettings(), await server.CreateSessionAsync());
         await client.WaitForAsync(e => e.Kind == NetworkEventKind.LatencyMeasured);
 
         await server.StopAsync().WaitAsync(TimeSpan.FromSeconds(10));
@@ -82,7 +87,7 @@ public class ClientConnectionTests
             PingInterval = TimeSpan.FromSeconds(30),
             ReceiveTimeout = TimeSpan.FromSeconds(30),
             FirstReconnectDelay = TimeSpan.FromMilliseconds(100)
-        });
+        }, await server.CreateSessionAsync());
 
         await client.WaitForStateAsync(ConnectionState.Connected);
         await client.WaitForStateAsync(ConnectionState.WaitingToReconnect);
@@ -100,7 +105,7 @@ public class ClientConnectionTests
         {
             PingInterval = TimeSpan.FromSeconds(30),
             ReceiveTimeout = TimeSpan.FromSeconds(1)
-        });
+        }, await server.CreateSessionAsync());
 
         await client.WaitForStateAsync(ConnectionState.Connected);
         NetworkEvent waiting = await client.WaitForStateAsync(ConnectionState.WaitingToReconnect);
@@ -158,7 +163,7 @@ public class ClientConnectionTests
             ReceiveTimeout = TimeSpan.FromSeconds(30),
             FirstReconnectDelay = TimeSpan.FromMilliseconds(100),
             MaxReconnectAttempts = 1
-        });
+        }, await server.CreateSessionAsync());
 
         // With a single retry, a third connection is only possible if the count started over.
         for (int connection = 0; connection < 3; connection++)
@@ -183,6 +188,87 @@ public class ClientConnectionTests
         await client.WaitForStateAsync(ConnectionState.Disconnected);
     }
 
+    [Fact]
+    public async Task RejectedToken_EndsWithoutRetrying()
+    {
+        await using var server = await RunningServer.StartAsync();
+        await using var client = new TestConnection(server.SocketAddress, new ConnectionSettings(), "unknown");
+        var states = new List<ConnectionState>();
+        var messages = new List<string>();
+
+        NetworkEvent end = await client.WaitForAsync(e =>
+        {
+            if (e.Kind == NetworkEventKind.MessageReceived) messages.Add(e.Message.Type);
+            if (e.Kind == NetworkEventKind.StateChanged) states.Add(e.State);
+            return e.Kind == NetworkEventKind.StateChanged && e.State == ConnectionState.Disconnected;
+        });
+
+        Assert.Equal(DisconnectCause.LoginRejected, end.Cause);
+        Assert.Equal(new[] { ConnectionState.Connecting, ConnectionState.Disconnected }, states);
+        Assert.Contains(MessageTypes.AuthFailed, messages);
+    }
+
+    [Fact]
+    public async Task ReplacedClient_DoesNotReconnect()
+    {
+        await using var server = await RunningServer.StartAsync();
+        string token = await server.CreateSessionAsync();
+        await using var older = new TestConnection(server.SocketAddress, new ConnectionSettings(), token);
+        await older.WaitForStateAsync(ConnectionState.Connected);
+
+        await using var newer = new TestConnection(server.SocketAddress, new ConnectionSettings(), token);
+        await newer.WaitForStateAsync(ConnectionState.Connected);
+
+        NetworkEvent end = await older.WaitForStateAsync(ConnectionState.Disconnected);
+        Assert.Equal(DisconnectCause.Replaced, end.Cause);
+        Assert.False(older.Connection.Send("{}"));
+        Assert.Equal(DisconnectReason.Replaced, await server.NextDisconnectAsync());
+        Assert.Equal(1, server.Connections.Count);
+    }
+
+    [Fact]
+    public async Task LoggedOutClient_DoesNotReconnect()
+    {
+        await using var server = await RunningServer.StartAsync();
+        string token = await server.CreateSessionAsync();
+        await using var client = new TestConnection(server.SocketAddress, new ConnectionSettings(), token);
+        await client.WaitForStateAsync(ConnectionState.Connected);
+
+        await server.LogOutAsync(token);
+
+        NetworkEvent end = await client.WaitForStateAsync(ConnectionState.Disconnected);
+        Assert.Equal(DisconnectCause.SessionEnded, end.Cause);
+    }
+
+    [Fact]
+    public async Task LoginThatTheServerCannotCheck_IsRetriedUpToTheLimit()
+    {
+        await using var server = await RunningServer.StartAsync();
+        string token = await server.CreateSessionAsync();
+        await server.BreakSessionStorageAsync();
+        await using var client = new TestConnection(server.SocketAddress, new ConnectionSettings
+        {
+            FirstReconnectDelay = TimeSpan.FromMilliseconds(100),
+            MaxReconnectAttempts = 2
+        }, token);
+        int waits = 0;
+        bool connected = false;
+
+        // The sockets open, but without an accepted login the retry count must keep growing.
+        NetworkEvent end = await client.WaitForAsync(e =>
+        {
+            if (e.Kind != NetworkEventKind.StateChanged) return false;
+            if (e.State == ConnectionState.WaitingToReconnect) waits++;
+            if (e.State == ConnectionState.Connected) connected = true;
+            return e.State == ConnectionState.Disconnected;
+        });
+
+        Assert.False(connected);
+        Assert.Equal(2, waits);
+        Assert.Equal(DisconnectCause.Other, end.Cause);
+        Assert.Contains("Gave up after 2 retries", end.Detail);
+    }
+
     // A port that was free a moment ago, so nothing should be listening on it.
     private static Uri UnusedAddress()
     {
@@ -195,9 +281,10 @@ public class ClientConnectionTests
 
     private sealed class TestConnection : IAsyncDisposable
     {
-        public TestConnection(Uri address, ConnectionSettings settings)
+        // The default token is for tests that never reach a server.
+        public TestConnection(Uri address, ConnectionSettings settings, string token = "unused")
         {
-            Connection = new ServerConnection(address, settings);
+            Connection = new ServerConnection(address, settings, token);
             Connection.Start();
         }
 

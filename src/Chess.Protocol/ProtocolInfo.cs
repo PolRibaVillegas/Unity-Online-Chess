@@ -1,8 +1,8 @@
 namespace Chess.Protocol
 {
     /// <summary>
-    /// Protocol constants. The client will send the version with "auth" (Phase 4),
-    /// and the server will reject old versions (Phase 9).
+    /// Protocol constants. The client sends the version with "auth".
+    /// The server will reject old versions from Phase 9.
     /// </summary>
     public static class ProtocolInfo
     {

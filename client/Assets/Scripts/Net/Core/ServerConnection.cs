@@ -10,25 +10,31 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Chess.Protocol;
+using Chess.Protocol.Messages;
 
 namespace ChessClient.Net
 {
     /// <summary>
-    /// Keeps a WebSocket connection to the server: connects, sends the heartbeat and
-    /// reconnects until stopped or out of retries. It runs on background threads and uses no Unity API.
+    /// Keeps an authenticated WebSocket connection to the server: connects, logs in with the session
+    /// token, sends the heartbeat and reconnects until stopped, out of retries or refused for good. It runs on background threads and uses no Unity API.
     /// Everything it has to report goes into <see cref="Events"/>.
     /// </summary>
     public sealed class ServerConnection
     {
         private readonly Uri _address;
         private readonly ConnectionSettings _settings;
+        private readonly string _token;
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
 
         private volatile Session _session;
         private Task _run;
 
-        public ServerConnection(Uri address, ConnectionSettings settings)
+        /// <param name="token">The session token from the login. It is sent on every connection.</param>
+        public ServerConnection(Uri address, ConnectionSettings settings, string token)
         {
+            if (string.IsNullOrEmpty(token)) throw new ArgumentException("A session token is needed.", nameof(token));
+
+            _token = token;
             _address = address ?? throw new ArgumentNullException(nameof(address));
             _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         }
@@ -52,7 +58,7 @@ namespace ChessClient.Net
         }
 
         /// <summary>
-        /// Queues a message. Returns false while not connected: nothing is kept for later,
+        /// Queues a message. Returns false while not connected and authenticated: nothing is kept for later,
         /// because an old request could be wrong after reconnecting.
         /// True means queued, not delivered.
         /// </summary>
@@ -69,6 +75,7 @@ namespace ChessClient.Net
         {
             var backoff = new ReconnectBackoff(_settings.FirstReconnectDelay, _settings.MaxReconnectDelay);
             string finalDetail = null;
+            DisconnectCause finalCause = DisconnectCause.Other;
             int retries = 0;
             try
             {
@@ -79,8 +86,16 @@ namespace ChessClient.Net
                     SessionResult result = await RunSessionAsync();
                     if (_stop.IsCancellationRequested) break;
 
-                    // Only a connection that delivered something counts as a success.
-                    if (result.ReceivedAnything)
+                    // Trying again would be refused, or would take the account back from a newer login.
+                    if (result.Cause != DisconnectCause.Other)
+                    {
+                        finalDetail = result.Reason;
+                        finalCause = result.Cause;
+                        break;
+                    }
+
+                    // Only an accepted login counts as a success. A pong proves less.
+                    if (result.Authenticated)
                     {
                         backoff.Reset();
                         retries = 0;
@@ -98,7 +113,6 @@ namespace ChessClient.Net
                         $"{result.Reason} Retry {retries} of {_settings.MaxReconnectAttempts} " +
                         $"in {delay.TotalSeconds:0.0} s."));
 
-                    // Phase 4 must not reconnect after the server replaces this login with a newer one.
                     await Task.Delay(delay, _stop.Token);
                 }
             }
@@ -113,7 +127,7 @@ namespace ChessClient.Net
             }
             finally
             {
-                Publish(NetworkEvent.StateChanged(ConnectionState.Disconnected, finalDetail));
+                Publish(NetworkEvent.StateChanged(ConnectionState.Disconnected, finalDetail, finalCause));
             }
         }
 
@@ -130,19 +144,23 @@ namespace ChessClient.Net
                     {
                         socket.Abort();
                         Observe(connecting);
-                        return new SessionResult("Connecting timed out.", false);
+                        return new SessionResult("Connecting timed out.");
                     }
 
                     await connecting;
                 }
                 catch (Exception exception)
                 {
-                    return new SessionResult("Could not connect: " + exception.Message, false);
+                    return new SessionResult("Could not connect: " + exception.Message);
                 }
 
                 var session = new Session(socket);
-                _session = session;
-                Publish(NetworkEvent.StateChanged(ConnectionState.Connected));
+
+                // Queued before the heartbeat starts, so it is the first message. The state becomes
+                // Connected, and Send starts working, when the server answers "auth_ok".
+                session.Enqueue(ProtocolCodec.Encode(
+                    MessageTypes.Auth, "a1",
+                    new AuthPayload { Token = _token, ProtocolVersion = ProtocolInfo.Version }));
 
                 using (var loops = new CancellationTokenSource())
                 using (var stopSignal = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token))
@@ -173,7 +191,12 @@ namespace ChessClient.Net
                     socket.Abort();
                     await Task.WhenAll(receiving, sending, heartbeat);
 
-                    return new SessionResult(reason ?? "The connection ended.", session.ReceivedAnything);
+                    // The receive loop may have accepted "auth_ok" after the first reset above.
+                    _session = null;
+
+                    // Read only now: the close code may have arrived after another loop had failed.
+                    return new SessionResult(
+                        reason ?? "The connection ended.", session.Authenticated, session.Cause);
                 }
             }
         }
@@ -220,6 +243,8 @@ namespace ChessClient.Net
                         if (result.MessageType == WebSocketMessageType.Close)
                         {
                             session.ServerAskedToClose = true;
+                            DisconnectCause cause = CauseOf((int?)result.CloseStatus);
+                            if (cause != DisconnectCause.Other) session.Cause = cause;
                             return $"The server closed the connection ({(int?)result.CloseStatus} " +
                                    $"{result.CloseStatusDescription}).";
                         }
@@ -263,7 +288,31 @@ namespace ChessClient.Net
                 return;
             }
 
+            if (envelope.Type == MessageTypes.AuthOk && !session.Authenticated)
+            {
+                session.Authenticated = true;
+                _session = session;
+                // Published before the message, so its handlers already see a connected client.
+                Publish(NetworkEvent.StateChanged(ConnectionState.Connected));
+            }
+            else if (envelope.Type == MessageTypes.AuthFailed)
+            {
+                // Final even if the close that follows never arrives.
+                session.Cause = DisconnectCause.LoginRejected;
+            }
+
             Publish(NetworkEvent.Received(envelope));
+        }
+
+        private static DisconnectCause CauseOf(int? closeCode)
+        {
+            switch (closeCode)
+            {
+                case SocketCloseCodes.Replaced: return DisconnectCause.Replaced;
+                case SocketCloseCodes.AuthFailed: return DisconnectCause.LoginRejected;
+                case SocketCloseCodes.SessionEnded: return DisconnectCause.SessionEnded;
+                default: return DisconnectCause.Other;
+            }
         }
 
         private async Task<string> SendLoopAsync(Session session, CancellationToken end)
@@ -350,15 +399,19 @@ namespace ChessClient.Net
 
         private readonly struct SessionResult
         {
-            public SessionResult(string reason, bool receivedAnything)
+            public SessionResult(
+                string reason, bool authenticated = false, DisconnectCause cause = DisconnectCause.Other)
             {
                 Reason = reason;
-                ReceivedAnything = receivedAnything;
+                Authenticated = authenticated;
+                Cause = cause;
             }
 
             public string Reason { get; }
 
-            public bool ReceivedAnything { get; }
+            public bool Authenticated { get; }
+
+            public DisconnectCause Cause { get; }
         }
 
         // The state of one connected socket. It is thrown away on disconnect.
@@ -366,7 +419,8 @@ namespace ChessClient.Net
         {
             private readonly Stopwatch _clock = Stopwatch.StartNew();
             private long _lastReceivedMs;
-            private volatile bool _receivedAnything;
+            private volatile bool _authenticated;
+            private volatile DisconnectCause _cause;
             private volatile bool _serverAskedToClose;
 
             public Session(ClientWebSocket socket)
@@ -389,7 +443,17 @@ namespace ChessClient.Net
 
             public long SilentForMs => ElapsedMs - Interlocked.Read(ref _lastReceivedMs);
 
-            public bool ReceivedAnything => _receivedAnything;
+            public bool Authenticated
+            {
+                get => _authenticated;
+                set => _authenticated = value;
+            }
+
+            public DisconnectCause Cause
+            {
+                get => _cause;
+                set => _cause = value;
+            }
 
             public bool ServerAskedToClose
             {
@@ -400,7 +464,6 @@ namespace ChessClient.Net
             public void MarkReceived()
             {
                 Interlocked.Exchange(ref _lastReceivedMs, ElapsedMs);
-                _receivedAnything = true;
             }
 
             public void Enqueue(string message)

@@ -10,6 +10,7 @@ public sealed class ConnectionManager
 {
     private readonly ConcurrentDictionary<string, ClientConnection> _connections = new();
     private readonly MessageDispatcher _dispatcher;
+    private readonly AccountConnections _accounts;
     private readonly IOptions<WebSocketServerOptions> _options;
     private readonly ILogger<ConnectionManager> _logger;
     private volatile bool _stopping;
@@ -17,10 +18,12 @@ public sealed class ConnectionManager
 
     public ConnectionManager(
         MessageDispatcher dispatcher,
+        AccountConnections accounts,
         IOptions<WebSocketServerOptions> options,
         ILogger<ConnectionManager> logger)
     {
         _dispatcher = dispatcher;
+        _accounts = accounts;
         _options = options;
         _logger = logger;
     }
@@ -59,10 +62,11 @@ public sealed class ConnectionManager
         DisconnectReason reason = DisconnectReason.ConnectionLost;
         try
         {
-            reason = await connection.RunAsync(_dispatcher.Handle, context.RequestAborted);
+            reason = await connection.RunAsync(_dispatcher.HandleAsync, context.RequestAborted);
         }
         finally
         {
+            _accounts.Remove(connection);
             _connections.TryRemove(id, out _);
             _logger.LogInformation(
                 "Client {ConnectionId} disconnected: {Reason}. Open connections: {Count}",

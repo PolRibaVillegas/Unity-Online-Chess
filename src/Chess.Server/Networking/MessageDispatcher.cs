@@ -6,11 +6,16 @@ namespace Chess.Server.Networking;
 /// <summary>Decides what to do with each message a client sends.</summary>
 public sealed class MessageDispatcher
 {
+    private readonly SocketAuthenticator _authenticator;
     private readonly ILogger<MessageDispatcher> _logger;
 
-    public MessageDispatcher(ILogger<MessageDispatcher> logger) => _logger = logger;
+    public MessageDispatcher(SocketAuthenticator authenticator, ILogger<MessageDispatcher> logger)
+    {
+        _authenticator = authenticator;
+        _logger = logger;
+    }
 
-    public void Handle(ClientConnection connection, string text)
+    public async Task HandleAsync(ClientConnection connection, string text, CancellationToken cancellationToken)
     {
         if (!ProtocolCodec.TryDecode(text, out MessageEnvelope envelope, out string error))
         {
@@ -20,12 +25,41 @@ public sealed class MessageDispatcher
 
         _logger.LogDebug("Received {MessageType}.", envelope.Type);
 
+        // The only two types that need no authentication.
+        if (envelope.Type == MessageTypes.Ping)
+        {
+            connection.Send(ProtocolCodec.Encode(MessageTypes.Pong, envelope.Id));
+            return;
+        }
+
+        if (envelope.Type == MessageTypes.Auth)
+        {
+            if (connection.User != null)
+            {
+                SendError(connection, envelope.Id,
+                    ErrorCodes.AlreadyAuthenticated, "This connection is already authenticated.");
+                return;
+            }
+
+            if (!ProtocolCodec.TryReadPayload(envelope, out AuthPayload auth))
+            {
+                SendError(connection, envelope.Id,
+                    ErrorCodes.InvalidPayload, "auth needs a \"token\" string and a \"protocolVersion\" number.");
+                return;
+            }
+
+            await _authenticator.AuthenticateAsync(connection, envelope.Id, auth, cancellationToken);
+            return;
+        }
+
+        if (connection.User == null)
+        {
+            SendError(connection, envelope.Id, ErrorCodes.NotAuthenticated, "Authenticate first.");
+            return;
+        }
+
         switch (envelope.Type)
         {
-            case MessageTypes.Ping:
-                connection.Send(ProtocolCodec.Encode(MessageTypes.Pong, envelope.Id));
-                break;
-
             case MessageTypes.Echo:
                 if (ProtocolCodec.TryReadPayload(envelope, out EchoPayload echo))
                 {

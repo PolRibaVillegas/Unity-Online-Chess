@@ -30,7 +30,7 @@ public class WebSocketEndpointTests
     public async Task Echo_RepliesArriveInOrderWithTheirTextAndId()
     {
         await using var server = await RunningServer.StartAsync();
-        using var client = await server.ConnectAsync();
+        using var client = await server.ConnectAuthenticatedAsync();
 
         for (int i = 0; i < 50; i++)
         {
@@ -56,7 +56,7 @@ public class WebSocketEndpointTests
     public async Task BadMessage_GetsAnErrorAndTheConnectionStaysOpen(string text, string code, string? id)
     {
         await using var server = await RunningServer.StartAsync();
-        using var client = await server.ConnectAsync();
+        using var client = await server.ConnectAuthenticatedAsync();
 
         await client.SendTextAsync(text);
         MessageEnvelope reply = await client.ReceiveMessageAsync();

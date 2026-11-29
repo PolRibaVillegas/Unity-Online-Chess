@@ -11,5 +11,11 @@ namespace Chess.Protocol
 
         /// <summary>The payload does not fit the message type.</summary>
         public const string InvalidPayload = "invalid_payload";
+
+        /// <summary>Only "auth" and "ping" are handled before authentication.</summary>
+        public const string NotAuthenticated = "not_authenticated";
+
+        /// <summary>An authenticated connection cannot send "auth" again.</summary>
+        public const string AlreadyAuthenticated = "already_authenticated";
     }
 }

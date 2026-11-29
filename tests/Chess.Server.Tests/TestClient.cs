@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using System.Text;
 using Chess.Protocol;
+using Chess.Protocol.Messages;
 
 namespace Chess.Server.Tests;
 
@@ -11,6 +12,18 @@ internal static class TestClient
 
     public static Task SendTextAsync(this ClientWebSocket client, string text) =>
         client.SendBytesAsync(Encoding.UTF8.GetBytes(text), WebSocketMessageType.Text);
+
+    public static Task SendAuthAsync(
+        this ClientWebSocket client, string token, string id = "a1", int version = ProtocolInfo.Version) =>
+        client.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Auth, id, new AuthPayload { Token = token, ProtocolVersion = version }));
+
+    /// <summary>Sends a ping and expects its pong: the connection is still served.</summary>
+    public static async Task AssertAnswersPingAsync(this ClientWebSocket client)
+    {
+        await client.SendTextAsync(ProtocolCodec.Encode(MessageTypes.Ping, "alive"));
+        Assert.Equal(MessageTypes.Pong, (await client.ReceiveMessageAsync()).Type);
+    }
 
     public static async Task SendBytesAsync(
         this ClientWebSocket client, byte[] bytes, WebSocketMessageType type, bool endOfMessage = true)

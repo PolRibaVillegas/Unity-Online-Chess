@@ -8,6 +8,9 @@ public sealed class WebSocketServerOptions
     /// <summary>A connection that sends no complete message for this long is dropped.</summary>
     public TimeSpan HeartbeatTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
+    /// <summary>A connection that has not authenticated after this long is closed, even if it pings.</summary>
+    public TimeSpan AuthenticationTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Largest message accepted from a client, in bytes.</summary>
     public int MaxMessageBytes { get; set; } = 8 * 1024;
 
@@ -22,6 +25,7 @@ public sealed class WebSocketServerOptions
 
     public bool IsValid() =>
         HeartbeatTimeout > TimeSpan.Zero
+        && AuthenticationTimeout > TimeSpan.Zero
         && MaxMessageBytes > 0
         && SendQueueCapacity > 0
         && SendTimeout > TimeSpan.Zero

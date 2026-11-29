@@ -18,9 +18,16 @@ namespace ChessClient.Net
 
         private ServerConnection _connection;
         private string _address;
+        private string _token;
         private long _lastRequestId;
 
         public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
+
+        /// <summary>
+        /// While disconnected, why the server ended things for good. It is set before
+        /// <see cref="StateChanged"/> is raised.
+        /// </summary>
+        public DisconnectCause DisconnectCause { get; private set; }
 
         /// <summary>The latest round trip time, or null until one is measured on this connection.</summary>
         public int? LatencyMs { get; private set; }
@@ -32,28 +39,43 @@ namespace ChessClient.Net
 
         public event Action<int> LatencyChanged;
 
-        public void Connect(string address)
+        private void Awake()
         {
-            var uri = new Uri(address);
+            // The connection acts on the login replies itself, so having no other handler is fine.
+            Messages.On(MessageTypes.AuthOk, _ => { });
+            Messages.On(MessageTypes.AuthFailed, _ => { });
+        }
+
+        /// <summary>Connects and logs in with the session token. Use it once there is a token.</summary>
+        public void Connect(string address, string token)
+        {
+            // Created first, so that a bad address or token leaves the current connection alone.
+            var connection = new ServerConnection(new Uri(address), new ConnectionSettings(), token);
             Disconnect();
 
             _address = address;
-            _connection = new ServerConnection(uri, new ConnectionSettings());
+            _token = token;
+            DisconnectCause = DisconnectCause.Other;
+            _connection = connection;
             _connection.Start();
         }
 
         /// <summary>
-        /// Starts over with the last address, for example after the retries ran out.
+        /// Starts over with the last address and token, for example after the retries ran out.
+        /// It does nothing before the first connection or after <see cref="Disconnect"/>.
         /// In the editor it is also in this component's context menu, in Play mode.
         /// </summary>
         [ContextMenu("Reconnect")]
         public void Reconnect()
         {
-            if (_address != null) Connect(_address);
+            if (_token != null) Connect(_address, _token);
         }
 
+        /// <summary>Disconnects and forgets the token, for example on logout.</summary>
         public void Disconnect()
         {
+            _token = null;
+            DisconnectCause = DisconnectCause.Other;
             if (_connection == null) return;
 
             // Its remaining events are dropped with it. The close finishes in the background.
@@ -100,6 +122,7 @@ namespace ChessClient.Net
             {
                 case NetworkEventKind.StateChanged:
                     LogState(next);
+                    if (next.State == ConnectionState.Disconnected) DisconnectCause = next.Cause;
                     SetState(next.State);
                     break;
 

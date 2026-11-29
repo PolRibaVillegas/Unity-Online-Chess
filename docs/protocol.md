@@ -23,8 +23,11 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `echo` | Client to server | `text` (string, required) |
 | `echo_reply` | Server to client | `text`, unchanged |
 | `error` | Server to client | `code` and `message` (strings, required) |
+| `auth` | Client to server | `token` (string) and `protocolVersion` (integer), both required |
+| `auth_ok` | Server to client | `username` (string) and `elo` (integer) |
+| `auth_failed` | Server to client | `reason`: `invalid_token` |
 
-Error codes: `invalid_message`, `unknown_type`, `invalid_payload`.
+Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`.
 
 ## Connection
 
@@ -38,21 +41,40 @@ The server closes the connection in these cases:
 | 1003 | Binary message |
 | 1007 | Text that is not valid UTF-8 |
 | 1009 | Message larger than 8 KB |
+| 1011 | The server could not check the login. This is temporary |
+| 4001 | A newer connection logged in to the same account |
+| 4002 | The token is unknown, expired or logged out; sent after `auth_failed` |
+| 4003 | The session of this connection was logged out |
+| 4004 | No successful `auth` in time |
 
 A connection dropped for being silent, or for not reading its messages, gets no close code.
+
+## Authentication
+
+A client opens the WebSocket only when it has a session token from the HTTP login. Its first message is `auth`, with the token.
+
+- Until `auth` succeeds, the server accepts only `auth` and `ping`. Other known or unknown types get the `not_authenticated` error. A message that cannot be read still gets `invalid_message`.
+- A connection that has not authenticated within 10 seconds is closed, even if it sends `ping`.
+- A second `auth` on an authenticated connection gets `already_authenticated`.
+- An account has one connection. A newer one closes the older one with 4001. The older session stays valid.
+- Logout closes the connection that uses that session. Other sessions of the account are not affected.
+- Expiry is checked only on `auth`. A session that expires while connected stays connected until the next connection.
+- `protocolVersion` is logged when it differs from the server's, and is not rejected yet.
 
 ## Heartbeat
 
 - The client sends `ping` every 5 seconds, and the server answers with `pong`. The client measures latency from this round trip.
 - The server drops a connection after 15 seconds without a complete incoming message. Any message counts, not only `ping`.
 
-These limits are in the `WebSocket` section of `src/Chess.Server/appsettings.json`.
+These limits, and the 10 seconds to authenticate, are in the `WebSocket` section of `src/Chess.Server/appsettings.json`.
 
 ## Client behavior
 
+- On every connection, including reconnections, the client sends `auth` first. It counts as connected, and sends other requests, only after `auth_ok`.
+- It does not reconnect after `auth_failed` or the close codes 4001, 4002 and 4003. After other closes, including 1011 and 4004, it reconnects with the same token.
 - The client also drops a connection after 15 seconds without any message from the server.
-- It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection that received something.
-- After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection that received something.
+- It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection with an accepted login.
+- After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection with an accepted login.
 - Messages are not kept while disconnected, because an old request could be wrong after reconnecting.
 
 The client's timings are in `ConnectionSettings`.
@@ -95,4 +117,4 @@ Rate limits: one code per email per minute and 5 per hour, 20 code requests per 
 
 ## Version
 
-`ProtocolInfo.Version` will be sent in the `auth` payload (Phase 4). The server will reject old versions from Phase 9.
+The client sends `ProtocolInfo.Version` in the `auth` payload. The server will reject old versions from Phase 9.

@@ -1,0 +1,71 @@
+using System.Net.WebSockets;
+using Chess.Protocol;
+using Chess.Server.Auth;
+
+namespace Chess.Server.Networking;
+
+/// <summary>The authenticated connection of each account. An account has at most one.</summary>
+public sealed class AccountConnections
+{
+    private readonly object _lock = new();
+    private readonly Dictionary<int, ClientConnection> _byUser = new();
+
+    /// <summary>
+    /// Authenticates a connection and closes the account's earlier one.
+    /// Returns false, and changes nothing, if the new connection is already closing.
+    /// </summary>
+    public bool TryRegister(ClientConnection connection, AuthenticatedUser user)
+    {
+        lock (_lock)
+        {
+            if (!connection.TryAuthenticate(user))
+            {
+                return false;
+            }
+
+            if (_byUser.TryGetValue(user.UserId, out ClientConnection? earlier))
+            {
+                earlier.Close(DisconnectReason.Replaced,
+                    (WebSocketCloseStatus)SocketCloseCodes.Replaced, "Replaced by a newer connection.");
+            }
+
+            _byUser[user.UserId] = connection;
+            return true;
+        }
+    }
+
+    /// <summary>Closes the connection that uses this session, if any.</summary>
+    public void EndSession(int sessionId)
+    {
+        lock (_lock)
+        {
+            foreach (ClientConnection connection in _byUser.Values)
+            {
+                if (connection.User!.SessionId == sessionId)
+                {
+                    connection.Close(DisconnectReason.SessionEnded,
+                        (WebSocketCloseStatus)SocketCloseCodes.SessionEnded, "Logged out.");
+                }
+            }
+        }
+    }
+
+    /// <summary>Forgets a connection that has ended.</summary>
+    public void Remove(ClientConnection connection)
+    {
+        AuthenticatedUser? user = connection.User;
+        if (user == null)
+        {
+            return;
+        }
+
+        lock (_lock)
+        {
+            // A replaced connection must not remove its successor.
+            if (_byUser.TryGetValue(user.UserId, out ClientConnection? current) && current == connection)
+            {
+                _byUser.Remove(user.UserId);
+            }
+        }
+    }
+}

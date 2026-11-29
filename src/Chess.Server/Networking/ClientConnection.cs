@@ -1,6 +1,8 @@
 using System.Net.WebSockets;
 using System.Text;
 using System.Threading.Channels;
+using Chess.Protocol;
+using Chess.Server.Auth;
 using Microsoft.Extensions.Options;
 
 namespace Chess.Server.Networking;
@@ -26,6 +28,7 @@ public sealed class ClientConnection
     private string _closeDescription = "";
     private bool _closing;
     private bool _finished;
+    private AuthenticatedUser? _user;
 
     public ClientConnection(
         string id, WebSocket socket, IOptions<WebSocketServerOptions> options, ILogger logger)
@@ -40,6 +43,30 @@ public sealed class ClientConnection
 
     /// <summary>Identifies the connection in logs.</summary>
     public string Id { get; }
+
+    /// <summary>Who this connection belongs to, or null until it authenticates. It never changes after that.</summary>
+    public AuthenticatedUser? User
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _user;
+            }
+        }
+    }
+
+    /// <summary>Gives the connection its user. Returns false if it is already closing or has one.</summary>
+    public bool TryAuthenticate(AuthenticatedUser user)
+    {
+        lock (_gate)
+        {
+            if (_closing || _finished || _user != null) return false;
+
+            _user = user;
+            return true;
+        }
+    }
 
     /// <summary>Queues a message. Safe to call from any thread.</summary>
     public void Send(string message)
@@ -77,9 +104,12 @@ public sealed class ClientConnection
 
     /// <summary>Runs until the connection ends, and returns why it ended.</summary>
     public async Task<DisconnectReason> RunAsync(
-        Action<ClientConnection, string> onMessage, CancellationToken aborted)
+        Func<ClientConnection, string, CancellationToken, Task> onMessage, CancellationToken aborted)
     {
         Task sending = SendLoopAsync();
+        using var authentication = new CancellationTokenSource(_options.AuthenticationTimeout);
+        using CancellationTokenRegistration authenticationTimer =
+            authentication.Token.Register(CloseIfNotAuthenticated);
         try
         {
             await ReceiveLoopAsync(onMessage, aborted);
@@ -103,7 +133,20 @@ public sealed class ClientConnection
         }
     }
 
-    private async Task ReceiveLoopAsync(Action<ClientConnection, string> onMessage, CancellationToken aborted)
+    private void CloseIfNotAuthenticated()
+    {
+        // One lock for the check and the close, so that authentication cannot happen between them.
+        lock (_gate)
+        {
+            if (_user != null) return;
+
+            Close(DisconnectReason.AuthenticationTimeout,
+                (WebSocketCloseStatus)SocketCloseCodes.AuthTimeout, "Not authenticated in time.");
+        }
+    }
+
+    private async Task ReceiveLoopAsync(
+        Func<ClientConnection, string, CancellationToken, Task> onMessage, CancellationToken aborted)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_deadline.Token, aborted);
         var buffer = new byte[4096];
@@ -150,7 +193,13 @@ public sealed class ClientConnection
                 // .NET has already checked that a text message is valid UTF-8.
                 string text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
                 message.SetLength(0);
-                onMessage(this, text);
+
+                // The time the server spends on the message does not count as silence.
+                PauseHeartbeatTimeout();
+
+                // Messages are handled one at a time, so replies keep the order of the requests.
+                await onMessage(this, text, linked.Token);
+                RestartHeartbeatTimeout();
             }
         }
         catch (Exception exception) when (exception is OperationCanceledException or WebSocketException
@@ -209,6 +258,14 @@ public sealed class ClientConnection
             _logger.LogDebug(exception, "Sending failed.");
             SetReason(DisconnectReason.ConnectionLost);
             _socket.Abort();
+        }
+    }
+
+    private void PauseHeartbeatTimeout()
+    {
+        lock (_gate)
+        {
+            if (!_closing) _deadline.CancelAfter(Timeout.InfiniteTimeSpan);
         }
     }
 

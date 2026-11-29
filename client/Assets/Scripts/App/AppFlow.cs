@@ -27,9 +27,9 @@ namespace ChessClient.App
             Instance = host.AddComponent<AppFlow>();
             DontDestroyOnLoad(host);
 
-            // Connects at once for now. The local game works with or without a server.
+            // It connects only once there is a session token. The login screen will provide one.
+            // The local game works with or without a server.
             Instance.Network = host.AddComponent<NetworkClient>();
-            Instance.Network.Connect(NetworkClient.DefaultServerAddress);
         }
 
         public void LogIn(PlayerSession session)
@@ -41,6 +41,7 @@ namespace ChessClient.App
         public void LogOut()
         {
             Session = null;
+            Network.Disconnect();
             GoToLogin();
         }
 

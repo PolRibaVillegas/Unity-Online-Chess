@@ -30,14 +30,18 @@ namespace ChessClient.Net
         /// <summary>Why the state changed, or what the problem was. May be null.</summary>
         public string Detail { get; private set; }
 
+        /// <summary>Set when <see cref="State"/> is <see cref="ConnectionState.Disconnected"/>.</summary>
+        public DisconnectCause Cause { get; private set; }
+
         /// <summary>Set for <see cref="NetworkEventKind.MessageReceived"/>.</summary>
         public MessageEnvelope Message { get; private set; }
 
         /// <summary>Round trip time, set for <see cref="NetworkEventKind.LatencyMeasured"/>.</summary>
         public int LatencyMs { get; private set; }
 
-        public static NetworkEvent StateChanged(ConnectionState state, string detail = null) =>
-            new NetworkEvent(NetworkEventKind.StateChanged) { State = state, Detail = detail };
+        public static NetworkEvent StateChanged(
+            ConnectionState state, string detail = null, DisconnectCause cause = DisconnectCause.Other) =>
+            new NetworkEvent(NetworkEventKind.StateChanged) { State = state, Detail = detail, Cause = cause };
 
         public static NetworkEvent Received(MessageEnvelope message) =>
             new NetworkEvent(NetworkEventKind.MessageReceived) { Message = message };

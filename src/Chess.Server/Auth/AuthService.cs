@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Chess.Protocol.Auth;
 using Chess.Server.Data;
+using Chess.Server.Networking;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -16,6 +17,7 @@ public sealed class AuthService
     private readonly ChessDbContext _db;
     private readonly LoginSecrets _secrets;
     private readonly AuthGate _gate;
+    private readonly AccountConnections _connections;
     private readonly IEmailSender _emails;
     private readonly TimeProvider _time;
     private readonly AuthOptions _options;
@@ -25,6 +27,7 @@ public sealed class AuthService
         ChessDbContext db,
         LoginSecrets secrets,
         AuthGate gate,
+        AccountConnections connections,
         IEmailSender emails,
         TimeProvider time,
         IOptions<AuthOptions> options,
@@ -33,6 +36,7 @@ public sealed class AuthService
         _db = db;
         _secrets = secrets;
         _gate = gate;
+        _connections = connections;
         _emails = emails;
         _time = time;
         _options = options.Value;
@@ -76,15 +80,44 @@ public sealed class AuthService
         string email, string code, string? username, CancellationToken cancellationToken) =>
         _gate.RunAsync(() => VerifyInsideGateAsync(email, code, username, cancellationToken), cancellationToken);
 
-    /// <summary>Ends the session with this token, if there is one. Other sessions are not affected.</summary>
-    public async Task LogoutAsync(string token, CancellationToken cancellationToken)
+    /// <summary>
+    /// The user of a session that can still be used, or null. Call it inside the <see cref="AuthGate"/>
+    /// and act on the result there, so that a logout cannot happen in between.
+    /// </summary>
+    public Task<AuthenticatedUser?> FindSessionUserAsync(string token, CancellationToken cancellationToken)
     {
         byte[] hash = LoginSecrets.HashToken(token);
+        DateTimeOffset now = _time.GetUtcNow();
 
-        await _db.Sessions
-            .Where(s => s.TokenHash == hash && !s.Revoked)
-            .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.Revoked, true), cancellationToken);
+        return _db.Sessions
+            .Where(s => s.TokenHash == hash && !s.Revoked && s.ExpiresAt > now)
+            .Select(s => (AuthenticatedUser?)new AuthenticatedUser(
+                s.UserId, s.Id, s.User!.Username, s.User.Elo))
+            .SingleOrDefaultAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Ends the session with this token, if there is one, and closes its connection.
+    /// Other sessions are not affected.
+    /// </summary>
+    public Task LogoutAsync(string token, CancellationToken cancellationToken) =>
+        _gate.RunAsync(
+            async () =>
+            {
+                byte[] hash = LoginSecrets.HashToken(token);
+                Session? session = await _db.Sessions
+                    .SingleOrDefaultAsync(s => s.TokenHash == hash && !s.Revoked, cancellationToken);
+                if (session == null)
+                {
+                    return false;
+                }
+
+                session.Revoked = true;
+                await _db.SaveChangesAsync(cancellationToken);
+                _connections.EndSession(session.Id);
+                return true;
+            },
+            cancellationToken);
 
     private async Task<VerifyOutcome> VerifyInsideGateAsync(
         string email, string code, string? username, CancellationToken cancellationToken)

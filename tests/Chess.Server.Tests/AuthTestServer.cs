@@ -83,6 +83,8 @@ internal sealed class AuthTestServer : IAsyncDisposable
         return server;
     }
 
+    public Uri SocketAddress => new UriBuilder(_http.BaseAddress!) { Scheme = "ws", Path = "/ws" }.Uri;
+
     public Task<Reply> RequestCodeAsync(string email) =>
         PostAsync(AuthRoutes.RequestCode, ProtocolCodec.EncodeBody(new RequestCodeBody { Email = email }));
 

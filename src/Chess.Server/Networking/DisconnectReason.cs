@@ -19,5 +19,20 @@ public enum DisconnectReason
     SendQueueFull,
 
     /// <summary>The server is stopping.</summary>
-    ServerShutdown
+    ServerShutdown,
+
+    /// <summary>A newer connection logged in to the same account.</summary>
+    Replaced,
+
+    /// <summary>The session token was not accepted.</summary>
+    AuthenticationFailed,
+
+    /// <summary>The client did not authenticate in time.</summary>
+    AuthenticationTimeout,
+
+    /// <summary>The connection's session was logged out.</summary>
+    SessionEnded,
+
+    /// <summary>The server failed while handling the connection.</summary>
+    ServerError
 }

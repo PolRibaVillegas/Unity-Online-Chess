@@ -118,7 +118,7 @@ The login endpoints are described in [`docs/protocol.md`](docs/protocol.md). In 
 
 To start from a specific position while testing, set **Start Fen** on the `GameScreen` object in the `Game` scene. Clear it before committing the scene.
 
-The game connects to this server when it starts, and the local game also works without it. The bottom of the Login and Main screens shows the connection state and latency, with buttons to send a test message and to reconnect.
+The game connects to the server only after a login. The Unity login screen is not built yet, so for now the game does not connect: the panel at the bottom of the Login and Main screens stays disconnected, and its Reconnect button does nothing. The local game works without the server.
 
 To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
 
