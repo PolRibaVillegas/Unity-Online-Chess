@@ -14,7 +14,7 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129132146_InitialCreate";
+    public override string LastMigrationId => "20261129163430_RemoveLoginRequestUsername";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -47,10 +47,6 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long>("ExpiresAt")
                     .HasColumnType("INTEGER");
-
-                b.Property<string>("Username")
-                    .HasMaxLength(16)
-                    .HasColumnType("TEXT");
 
                 b.HasKey("Id");
 
