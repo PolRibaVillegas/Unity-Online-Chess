@@ -15,6 +15,7 @@ namespace ChessClient.Screens
             UiFactory.CreateLabel(canvas, "Login (stub)", 64f, center, new Vector2(0f, 150f), new Vector2(900f, 100f));
             UiFactory.CreateButton(canvas, "Continue as guest", center, Vector2.zero,
                 () => AppFlow.Instance.LogIn(new PlayerSession("Guest", PlayerSession.StartingElo)));
+            ConnectionPanel.Create(canvas);
         }
     }
 }

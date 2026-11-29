@@ -19,6 +19,7 @@ namespace ChessClient.Screens
             UiFactory.CreateLabel(canvas, who, 48f, center, new Vector2(0f, 150f), new Vector2(900f, 100f));
             UiFactory.CreateButton(canvas, "Play local game", center, Vector2.zero, AppFlow.Instance.GoToGame);
             UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -100f), AppFlow.Instance.LogOut);
+            ConnectionPanel.Create(canvas);
         }
     }
 }
