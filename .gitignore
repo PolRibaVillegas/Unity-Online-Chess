@@ -43,6 +43,11 @@ client/InitTestScene*.unity*
 client/Assets/Plugins/Chess.*.dll
 client/Assets/Plugins/Chess.*.pdb
 
+# A Unity build made into the root build/ folder by mistake.
+# Only the MSBuild .targets files in that folder are committed.
+/build/*
+!/build/*.targets
+
 # ---------- .NET ----------
 [Bb]in/
 [Oo]bj/

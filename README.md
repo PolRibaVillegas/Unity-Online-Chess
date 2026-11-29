@@ -15,8 +15,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 0 | Setup and tooling | Done |
 | 1 | `Chess.Core` rules library | Done |
 | 2 | Unity offline prototype (hot-seat) | Done |
-| 3 | Server skeleton and protocol | Next |
-| 4 | Accounts and login | Pending |
+| 3 | Server skeleton and protocol | Done |
+| 4 | Accounts and login | Next |
 | 5 | Main scene and matchmaking | Pending |
 | 6 | Authoritative match | Pending |
 | 7 | Disconnection and reconnection | Pending |
@@ -49,7 +49,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 │     └─ Scripts/
 ├─ build/
 │  └─ CopyToUnity.targets   Post-build step that copies the DLLs into the Unity project
-├─ docs/                 Roadmap and, later, protocol notes
+├─ docs/                 Roadmap and protocol notes
 └─ UnityOnlineChess.sln
 ```
 
@@ -99,6 +99,10 @@ It listens on `http://localhost:5260`, with the WebSocket endpoint at `/ws`. Sto
 
 To start from a specific position while testing, set **Start Fen** on the `GameScreen` object in the `Game` scene. Clear it before committing the scene.
 
+The game connects to this server when it starts, and the local game also works without it. The bottom of the Login and Main screens shows the connection state and latency, with buttons to send a test message and to reconnect.
+
+To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
+
 ### Tests
 
 ```powershell
@@ -111,7 +115,7 @@ dotnet test
 dotnet test --filter "FullyQualifiedName!~PerftTests"
 ```
 
-`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages) the connection tests, which start the server on a free local port, and tests of the client networking code in `client/Assets/Scripts/Net/Core/`, which does not use Unity APIs. The message format is described in [`docs/protocol.md`](docs/protocol.md).
+`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages), the connection tests, which start the server on a free local port, and tests of the client networking code in `client/Assets/Scripts/Net/Core/`, which does not use Unity APIs. The message format is described in [`docs/protocol.md`](docs/protocol.md).
 
 ## Chess.Core
 
