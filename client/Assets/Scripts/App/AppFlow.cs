@@ -3,6 +3,8 @@ using Chess.Protocol.Auth;
 using Chess.Protocol.Messages;
 using ChessClient.Net;
 using System;
+using System.IO;
+using System.Threading;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -28,6 +30,9 @@ namespace ChessClient.App
         /// <summary>Raised when the username or Elo of the current session is updated.</summary>
         public event Action SessionUpdated;
 
+        // The current session token, and the file that keeps it for the next start.
+        private LoginMemory _memory;
+
         // Why the server ended the last login, until the login screen shows it.
         private string _loginNotice;
 
@@ -44,9 +49,29 @@ namespace ChessClient.App
             Instance.Network = host.AddComponent<NetworkClient>();
             Instance.Auth = new AuthClient(new Uri(NetworkClient.DefaultHttpAddress));
 
+            // The editor has its own file, so it and a build can use different logins.
+            string file = Application.isEditor ? "saved-login-editor.json" : "saved-login.json";
+            Instance._memory = new LoginMemory(
+                Path.Combine(Application.persistentDataPath, file),
+                NetworkClient.DefaultHttpAddress,
+                problem => Debug.LogWarning("[Login] " + problem));
+
             // The connection lives as long as this object, so these are never removed.
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
             Instance.Network.Messages.On<AuthOkPayload>(MessageTypes.AuthOk, Instance.OnAuthenticated);
+        }
+
+        /// <summary>
+        /// Starts logging in with the saved login, if there is one. <see cref="Session"/> is set and
+        /// the main screen opens once the server accepts it.
+        /// </summary>
+        public bool TryRestoreLogin()
+        {
+            string token = _memory.Restore();
+            if (token == null) return false;
+
+            Network.Connect(NetworkClient.DefaultServerAddress, token);
+            return true;
         }
 
         /// <summary>Opens the main screen right away. The connection is made in the background.</summary>
@@ -54,7 +79,7 @@ namespace ChessClient.App
         {
             _loginNotice = null;
             Session = new PlayerSession(login.Username, login.Elo);
-            // The token is kept only in memory for now.
+            _memory.Remember(login.Token, login.ExpiresAt);
             Network.Connect(NetworkClient.DefaultServerAddress, login.Token);
             GoToMain();
         }
@@ -67,36 +92,67 @@ namespace ChessClient.App
             return notice;
         }
 
-        // The server's values are newer than the ones that came with the login.
+        // The server's values are the newest. After a saved login, they are the first ones.
         private void OnAuthenticated(AuthOkPayload player, MessageEnvelope envelope)
         {
-            if (Session == null) return;
+            if (!_memory.HasLogin) return;
 
+            bool restored = Session == null;
             Session = new PlayerSession(player.Username, player.Elo);
-            SessionUpdated?.Invoke();
+            if (restored) GoToMain();
+            else SessionUpdated?.Invoke();
         }
 
         // When the server ends the login for good, the player returns to the login screen from any scene.
         private void OnConnectionStateChanged(ConnectionState state)
         {
-            if (state != ConnectionState.Disconnected || Session == null) return;
+            if (state != ConnectionState.Disconnected || !_memory.HasLogin) return;
 
-            // Null for a deliberate disconnect and when the retries ran out: the player stays logged in.
-            string notice = LoginTexts.LoginEnded(Network.DisconnectCause);
+            // Null for a deliberate disconnect and when the retries ran out: the login is kept.
+            DisconnectCause cause = Network.DisconnectCause;
+            string notice = LoginTexts.LoginEnded(cause);
             if (notice == null) return;
 
-            LogOut();
+            _memory.ServerEnded(cause);
+            LeaveSession();
             _loginNotice = notice;
         }
 
         private void OnDestroy() => Auth?.Dispose();
 
+        /// <summary>
+        /// Logs out at once and removes the saved login. The server is told in the background,
+        /// once; if that fails, the session stays valid there until it expires.
+        /// </summary>
         public void LogOut()
+        {
+            string token = _memory.Forget();
+            LeaveSession();
+            if (token != null) TellServerAboutLogout(token);
+        }
+
+        private void LeaveSession()
         {
             _loginNotice = null;
             Session = null;
             Network.Disconnect();
             GoToLogin();
+        }
+
+        private async void TellServerAboutLogout(string token)
+        {
+            try
+            {
+                if (!await Auth.LogoutAsync(token, CancellationToken.None))
+                {
+                    Debug.LogWarning("[Login] The server did not confirm the logout. " +
+                                     "The session may stay valid there until it expires.");
+                }
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
         }
 
         public void GoToLogin() => SceneManager.LoadScene(SceneNames.Login);

@@ -3,6 +3,7 @@
 
 using System;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -77,6 +78,34 @@ namespace ChessClient.Net
                 AuthRoutes.Verify,
                 new VerifyCodeBody { Email = email, Code = code, Username = username },
                 cancellationToken);
+
+        /// <summary>
+        /// Ends this session on the server. Returns false when the server did not confirm it.
+        /// </summary>
+        public async Task<bool> LogoutAsync(string token, CancellationToken cancellationToken)
+        {
+            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+            {
+                limit.CancelAfter(_timeout);
+                try
+                {
+                    using (var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_server, AuthRoutes.Logout)))
+                    {
+                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                        using (HttpResponseMessage response = await _http
+                            .SendAsync(request, limit.Token).ConfigureAwait(false))
+                        {
+                            return response.IsSuccessStatusCode;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return false;
+                }
+            }
+        }
 
         public void Dispose() => _http.Dispose();
 
