@@ -40,8 +40,7 @@ namespace ChessClient.App
             Instance = host.AddComponent<AppFlow>();
             DontDestroyOnLoad(host);
 
-            // It connects only once there is a session token. The login screen will provide one.
-            // The local game works with or without a server.
+            // It connects only once there is a session token, which comes from the login screen.
             Instance.Network = host.AddComponent<NetworkClient>();
             Instance.Auth = new AuthClient(new Uri(NetworkClient.DefaultHttpAddress));
 
