@@ -123,6 +123,62 @@ namespace ChessClient.UI
             return button;
         }
 
+        /// <summary>A single line of text to type in. Position it like a label.</summary>
+        public static TMP_InputField CreateInputField(
+            RectTransform parent, string name, string hint, Vector2 anchor, Vector2 position, Vector2 size)
+        {
+            var host = new GameObject(name, typeof(RectTransform), typeof(Image));
+            // Inactive until everything is wired, so the field does not start up half built.
+            host.SetActive(false);
+            var rect = (RectTransform)host.transform;
+            Place(rect, parent, anchor, position, size);
+
+            var area = new GameObject("Text Area", typeof(RectTransform), typeof(RectMask2D));
+            var areaRect = (RectTransform)area.transform;
+            Stretch(areaRect, rect, new Vector2(20f, 5f));
+
+            TextMeshProUGUI placeholder = CreateInputText(areaRect, "Placeholder");
+            placeholder.text = hint;
+            placeholder.color = new Color(0f, 0f, 0f, 0.4f);
+            TextMeshProUGUI text = CreateInputText(areaRect, "Text");
+            text.color = Color.black;
+
+            var field = host.AddComponent<TMP_InputField>();
+            field.targetGraphic = host.GetComponent<Image>();
+            field.textViewport = areaRect;
+            field.textComponent = text;
+            field.placeholder = placeholder;
+            field.pointSize = text.fontSize;
+            field.lineType = TMP_InputField.LineType.SingleLine;
+            field.customCaretColor = true;
+            field.caretColor = Color.black;
+            field.caretWidth = 2;
+
+            host.SetActive(true);
+            return field;
+        }
+
+        private static TextMeshProUGUI CreateInputText(RectTransform parent, string name)
+        {
+            var host = new GameObject(name, typeof(RectTransform));
+            Stretch((RectTransform)host.transform, parent, Vector2.zero);
+
+            var label = host.AddComponent<TextMeshProUGUI>();
+            label.fontSize = 32f;
+            label.alignment = TextAlignmentOptions.MidlineLeft;
+            label.raycastTarget = false;
+            return label;
+        }
+
+        private static void Stretch(RectTransform rect, RectTransform parent, Vector2 padding)
+        {
+            rect.SetParent(parent, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = padding;
+            rect.offsetMax = -padding;
+        }
+
         private static void Place(
             RectTransform rect, RectTransform parent, Vector2 anchor, Vector2 position, Vector2 size)
         {

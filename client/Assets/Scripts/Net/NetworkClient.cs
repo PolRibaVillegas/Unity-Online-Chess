@@ -16,6 +16,9 @@ namespace ChessClient.Net
         /// <summary>A configurable address arrives with deployment (Phase 10).</summary>
         public const string DefaultServerAddress = "ws://localhost:5260/ws";
 
+        /// <summary>The same server, for the login requests.</summary>
+        public const string DefaultHttpAddress = "http://localhost:5260";
+
         private ServerConnection _connection;
         private string _address;
         private string _token;
@@ -41,7 +44,7 @@ namespace ChessClient.Net
 
         private void Awake()
         {
-            // The connection acts on the login replies itself, so having no other handler is fine.
+            // The connection acts on the login replies itself, so needing no other handler is fine.
             Messages.On(MessageTypes.AuthOk, _ => { });
             Messages.On(MessageTypes.AuthFailed, _ => { });
         }

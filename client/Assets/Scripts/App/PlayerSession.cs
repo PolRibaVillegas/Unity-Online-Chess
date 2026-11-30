@@ -1,12 +1,8 @@
 namespace ChessClient.App
 {
-    /// <summary>
-    /// Who is using the client. Placeholder data until Phase 4, when the server provides it.
-    /// </summary>
+    /// <summary>Who is logged in, as the server described them.</summary>
     public sealed class PlayerSession
     {
-        public const int StartingElo = 1200;
-
         public PlayerSession(string username, int elo)
         {
             Username = username;
