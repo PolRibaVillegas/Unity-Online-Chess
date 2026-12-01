@@ -1,5 +1,6 @@
 using Chess.Protocol;
 using Chess.Protocol.Messages;
+using Chess.Server.Matchmaking;
 
 namespace Chess.Server.Networking;
 
@@ -7,11 +8,14 @@ namespace Chess.Server.Networking;
 public sealed class MessageDispatcher
 {
     private readonly SocketAuthenticator _authenticator;
+    private readonly MatchmakingQueue _queue;
     private readonly ILogger<MessageDispatcher> _logger;
 
-    public MessageDispatcher(SocketAuthenticator authenticator, ILogger<MessageDispatcher> logger)
+    public MessageDispatcher(
+        SocketAuthenticator authenticator, MatchmakingQueue queue, ILogger<MessageDispatcher> logger)
     {
         _authenticator = authenticator;
+        _queue = queue;
         _logger = logger;
     }
 
@@ -72,11 +76,25 @@ public sealed class MessageDispatcher
 
                 break;
 
+            case MessageTypes.QueueJoin:
+                // Any payload is ignored. A repeated join keeps the place and answers with the same status.
+                SendQueueStatus(connection, envelope.Id, _queue.TryJoin(connection));
+                break;
+
+            case MessageTypes.QueueLeave:
+                _queue.Remove(connection);
+                SendQueueStatus(connection, envelope.Id, false);
+                break;
+
             default:
                 SendError(connection, envelope.Id, ErrorCodes.UnknownType, "The server does not handle this type.");
                 break;
         }
     }
+
+    private static void SendQueueStatus(ClientConnection connection, string? id, bool searching) =>
+        connection.Send(ProtocolCodec.Encode(
+            MessageTypes.QueueStatus, id, new QueueStatusPayload { Searching = searching }));
 
     private void SendError(ClientConnection connection, string? id, string code, string message)
     {

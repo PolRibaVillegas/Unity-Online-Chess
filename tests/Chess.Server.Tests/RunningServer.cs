@@ -6,6 +6,7 @@ using Chess.Protocol.Auth;
 using Chess.Protocol.Messages;
 using Chess.Server.Auth;
 using Chess.Server.Data;
+using Chess.Server.Matchmaking;
 using Chess.Server.Networking;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
@@ -25,10 +26,13 @@ internal sealed class RunningServer : IAsyncDisposable
         _app = app;
         _database = database;
         Connections = app.Services.GetRequiredService<ConnectionManager>();
+        Queue = app.Services.GetRequiredService<MatchmakingQueue>();
         Connections.Disconnected += (_, reason) => _disconnects.Writer.TryWrite(reason);
     }
 
     public ConnectionManager Connections { get; }
+
+    public MatchmakingQueue Queue { get; }
 
     public Uri HttpAddress => new(_app.Urls.First());
 

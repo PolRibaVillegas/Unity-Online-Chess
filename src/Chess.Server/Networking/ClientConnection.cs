@@ -44,6 +44,25 @@ public sealed class ClientConnection
     /// <summary>Identifies the connection in logs.</summary>
     public string Id { get; }
 
+    /// <summary>
+    /// Raised once, as soon as the connection starts closing or its receiving ends, whatever the cause. It runs on the thread
+    /// that started the close, outside the connection's lock. A handler must not call back into
+    /// the connection's locked members while holding a lock that another thread takes before calling Close.
+    /// </summary>
+    public event Action<ClientConnection>? Closing;
+
+    /// <summary>True once the connection is closing or has ended.</summary>
+    public bool IsClosing
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _closing || _finished;
+            }
+        }
+    }
+
     /// <summary>Who this connection belongs to, or null until it authenticates. It never changes after that.</summary>
     public AuthenticatedUser? User
     {
@@ -80,6 +99,7 @@ public sealed class ClientConnection
             _closing = true;
         }
 
+        RaiseClosing();
         _socket.Abort();
     }
 
@@ -89,9 +109,18 @@ public sealed class ClientConnection
     /// </summary>
     public void Close(DisconnectReason reason, WebSocketCloseStatus status, string description)
     {
+        if (BeginClose(reason, status, description))
+        {
+            RaiseClosing();
+        }
+    }
+
+    // Returns true if this call started the close. Safe to call while holding the lock.
+    private bool BeginClose(DisconnectReason reason, WebSocketCloseStatus status, string description)
+    {
         lock (_gate)
         {
-            if (_closing || _finished) return;
+            if (_closing || _finished) return false;
 
             _reason ??= reason;
             _closeStatus = status;
@@ -99,6 +128,20 @@ public sealed class ClientConnection
             _closing = true;
             _deadline.CancelAfter(_options.CloseTimeout);
             _outbound.Writer.TryComplete();
+            return true;
+        }
+    }
+
+    private void RaiseClosing()
+    {
+        try
+        {
+            Closing?.Invoke(this);
+        }
+        catch (Exception exception)
+        {
+            // A failing handler must not stop the close.
+            _logger.LogError(exception, "A handler of Closing failed.");
         }
     }
 
@@ -116,6 +159,13 @@ public sealed class ClientConnection
         }
         finally
         {
+            // The receive loop has ended, so the connection is over even if no close was started
+            // (the client closed, the heartbeat timed out, the connection broke). Tell the listeners now.
+            if (BeginClose(DisconnectReason.ConnectionLost, WebSocketCloseStatus.NormalClosure, ""))
+            {
+                RaiseClosing();
+            }
+
             // Lets the send loop drain the queue, answer the close, and end.
             _outbound.Writer.TryComplete();
             await sending;
@@ -135,14 +185,19 @@ public sealed class ClientConnection
 
     private void CloseIfNotAuthenticated()
     {
+        bool started;
+
         // One lock for the check and the close, so that authentication cannot happen between them.
+        // The Closing event is raised after the lock is released.
         lock (_gate)
         {
             if (_user != null) return;
 
-            Close(DisconnectReason.AuthenticationTimeout,
+            started = BeginClose(DisconnectReason.AuthenticationTimeout,
                 (WebSocketCloseStatus)SocketCloseCodes.AuthTimeout, "Not authenticated in time.");
         }
+
+        if (started) RaiseClosing();
     }
 
     private async Task ReceiveLoopAsync(
@@ -168,7 +223,7 @@ public sealed class ClientConnection
                 }
 
                 // While closing, incoming data is read and dropped until the client's close arrives.
-                if (IsClosing()) continue;
+                if (IsClosing) continue;
 
                 if (result.MessageType == WebSocketMessageType.Binary)
                 {
@@ -275,14 +330,6 @@ public sealed class ClientConnection
         {
             // While closing, the close timeout is running instead.
             if (!_closing) _deadline.CancelAfter(_options.HeartbeatTimeout);
-        }
-    }
-
-    private bool IsClosing()
-    {
-        lock (_gate)
-        {
-            return _closing;
         }
     }
 

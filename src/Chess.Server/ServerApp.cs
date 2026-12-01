@@ -1,5 +1,6 @@
 using Chess.Server.Auth;
 using Chess.Server.Data;
+using Chess.Server.Matchmaking;
 using Chess.Server.Networking;
 
 namespace Chess.Server;
@@ -20,6 +21,7 @@ public static class ServerApp
         builder.Services.AddChessDatabase(builder.Configuration);
 
         builder.Services.AddSingleton<AccountConnections>();
+        builder.Services.AddSingleton<MatchmakingQueue>();
         builder.Services.AddSingleton<SocketAuthenticator>();
         builder.Services.AddSingleton<MessageDispatcher>();
         builder.Services.AddSingleton<ConnectionManager>();

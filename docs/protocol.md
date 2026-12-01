@@ -26,8 +26,22 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `auth` | Client to server | `token` (string) and `protocolVersion` (integer), both required |
 | `auth_ok` | Server to client | `username` (string) and `elo` (integer) |
 | `auth_failed` | Server to client | `reason`: `invalid_token` |
+| `queue_join` | Client to server | none |
+| `queue_leave` | Client to server | none |
+| `queue_status` | Server to client | `searching` (boolean, required) |
 
 Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`.
+
+## Matchmaking
+
+Both queue messages need an authenticated connection, and both are answered with `queue_status`, which copies the request's `id`.
+
+- `queue_join` puts the player at the end of the queue, which is first come, first served. `searching` is `true`. A player who is already queued keeps their place and gets the same reply.
+- `queue_leave` takes the player out of the queue. `searching` is `false`, also for a player who was not queued.
+- A player is queued once, through one connection. A new connection always starts outside the queue.
+- The server removes a player from the queue, with no message, as soon as their connection starts closing (disconnect, replaced login, logout, shutdown) or ends for any other reason, such as 15 seconds without a message. The client must join again after reconnecting.
+- A connection that is silent but not yet dropped can stay queued for up to 15 seconds.
+- Pairing and `match_found` come in the next step.
 
 ## Connection
 

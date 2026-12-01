@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.WebSockets;
+using Chess.Server.Matchmaking;
 using Microsoft.Extensions.Options;
 
 namespace Chess.Server.Networking;
@@ -11,6 +12,7 @@ public sealed class ConnectionManager
     private readonly ConcurrentDictionary<string, ClientConnection> _connections = new();
     private readonly MessageDispatcher _dispatcher;
     private readonly AccountConnections _accounts;
+    private readonly MatchmakingQueue _queue;
     private readonly IOptions<WebSocketServerOptions> _options;
     private readonly ILogger<ConnectionManager> _logger;
     private volatile bool _stopping;
@@ -19,11 +21,13 @@ public sealed class ConnectionManager
     public ConnectionManager(
         MessageDispatcher dispatcher,
         AccountConnections accounts,
+        MatchmakingQueue queue,
         IOptions<WebSocketServerOptions> options,
         ILogger<ConnectionManager> logger)
     {
         _dispatcher = dispatcher;
         _accounts = accounts;
+        _queue = queue;
         _options = options;
         _logger = logger;
     }
@@ -52,6 +56,9 @@ public sealed class ConnectionManager
         var connection = new ClientConnection(id, socket, _options, _logger);
         _connections[id] = connection;
 
+        // Leaves the queue the moment a close starts, so nobody is paired with a closing connection.
+        connection.Closing += c => _queue.Remove(c);
+
         _logger.LogInformation(
             "Client {ConnectionId} connected from {RemoteAddress}. Open connections: {Count}",
             id, context.Connection.RemoteIpAddress, Count);
@@ -66,6 +73,8 @@ public sealed class ConnectionManager
         }
         finally
         {
+            // Also when the connection ended without a close of ours, for example a lost connection.
+            _queue.Remove(connection);
             _accounts.Remove(connection);
             _connections.TryRemove(id, out _);
             _logger.LogInformation(
