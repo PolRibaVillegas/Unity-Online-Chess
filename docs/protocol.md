@@ -29,19 +29,34 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `queue_join` | Client to server | none |
 | `queue_leave` | Client to server | none |
 | `queue_status` | Server to client | `searching` (boolean, required) |
+| `match_leave` | Client to server | none |
+| `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`), all required |
+| `match_ended` | Server to client | `matchId` and `reason`: `you_left`, `opponent_left` or `opponent_disconnected` |
 
-Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`.
+Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`.
 
 ## Matchmaking
 
-Both queue messages need an authenticated connection, and both are answered with `queue_status`, which copies the request's `id`.
+Both queue messages need an authenticated connection, and both are answered with `queue_status`, which copies the request's `id`. The one exception is `queue_join` from a player in a match, described below.
 
 - `queue_join` puts the player at the end of the queue, which is first come, first served. `searching` is `true`. A player who is already queued keeps their place and gets the same reply.
 - `queue_leave` takes the player out of the queue. `searching` is `false`, also for a player who was not queued.
 - A player is queued once, through one connection. A new connection always starts outside the queue.
 - The server removes a player from the queue, with no message, as soon as their connection starts closing (disconnect, replaced login, logout, shutdown) or ends for any other reason, such as 15 seconds without a message. The client must join again after reconnecting.
 - A connection that is silent but not yet dropped can stay queued for up to 15 seconds.
-- Pairing and `match_found` come in the next step.
+
+### Pairing and the temporary match
+
+Phase 6 replaces what follows the pairing: until then a match is only held in the server's memory.
+
+- When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
+- The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment.
+- A player in a match cannot join the queue: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
+- `match_leave` ends the match. The sender gets `match_ended` with `you_left`, copying the request's `id`. The opponent gets `match_ended` with `opponent_left`, with no `id`. Without a match, `match_leave` gets an `error` with `no_match`.
+- If a player's connection starts closing (closed, silent for 15 seconds, replaced, logged out, shutdown), the opponent gets `match_ended` with `opponent_disconnected`. The match is not kept for a reconnect.
+- After `match_ended` both players can join the queue again.
+- A player whose connection broke but is not yet dropped can still be paired. Their opponent then gets `opponent_disconnected` within about 15 seconds.
+- In the rare case that sending `match_found` to one player fails right away because that connection is overloaded, the other player can get `match_ended` with `opponent_disconnected` for a `matchId` they never received. A client ignores a `match_ended` for a match it does not know.
 
 ## Connection
 

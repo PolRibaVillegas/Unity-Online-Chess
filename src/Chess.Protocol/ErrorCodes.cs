@@ -17,5 +17,11 @@ namespace Chess.Protocol
 
         /// <summary>An authenticated connection cannot send "auth" again.</summary>
         public const string AlreadyAuthenticated = "already_authenticated";
+
+        /// <summary>"queue_join" while the player is in a match.</summary>
+        public const string AlreadyInMatch = "already_in_match";
+
+        /// <summary>"match_leave" while the player is not in a match.</summary>
+        public const string NoMatch = "no_match";
     }
 }

@@ -5,7 +5,7 @@ using Chess.Server.Networking;
 
 namespace Chess.Server.Tests;
 
-/// <summary>The matchmaking queue, through real sockets. Pairing is not part of it yet.</summary>
+/// <summary>The matchmaking queue, through real sockets. Each test queues one account at a time, because two would be paired.</summary>
 public class MatchmakingQueueTests
 {
     [Fact]
@@ -74,24 +74,6 @@ public class MatchmakingQueueTests
         Assert.True(ProtocolCodec.TryReadPayload(reply, out ErrorPayload error));
         Assert.Equal(ErrorCodes.NotAuthenticated, error.Code);
         Assert.Equal(0, server.Queue.Count);
-    }
-
-    [Fact]
-    public async Task TwoAccounts_BothWait_AndOneDisconnectingLeavesTheOther()
-    {
-        await using var server = await RunningServer.StartAsync();
-        using var first = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("First"));
-        using var second = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("Second"));
-        await JoinAsync(first);
-        await JoinAsync(second);
-        Assert.Equal(2, server.Queue.Count);
-
-        using var timeout = TestClient.Timeout();
-        await first.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
-        Assert.Equal(DisconnectReason.ClosedByClient, await server.NextDisconnectAsync());
-
-        Assert.Equal(1, server.Queue.Count);
-        await second.AssertAnswersPingAsync();
     }
 
     [Fact]

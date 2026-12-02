@@ -27,12 +27,15 @@ internal sealed class RunningServer : IAsyncDisposable
         _database = database;
         Connections = app.Services.GetRequiredService<ConnectionManager>();
         Queue = app.Services.GetRequiredService<MatchmakingQueue>();
+        Matchmaker = app.Services.GetRequiredService<Matchmaker>();
         Connections.Disconnected += (_, reason) => _disconnects.Writer.TryWrite(reason);
     }
 
     public ConnectionManager Connections { get; }
 
     public MatchmakingQueue Queue { get; }
+
+    public Matchmaker Matchmaker { get; }
 
     public Uri HttpAddress => new(_app.Urls.First());
 
@@ -41,7 +44,9 @@ internal sealed class RunningServer : IAsyncDisposable
     /// <param name="heartbeatTimeout">The default is long, so that it cannot affect unrelated tests.</param>
     /// <param name="authenticationTimeout">Long by default, for the same reason.</param>
     public static async Task<RunningServer> StartAsync(
-        string heartbeatTimeout = "00:00:30", string authenticationTimeout = "00:00:30")
+        string heartbeatTimeout = "00:00:30",
+        string authenticationTimeout = "00:00:30",
+        Action<IServiceCollection>? configureServices = null)
     {
         var database = new TestDatabase();
         WebApplication app = ServerApp.Create(new[]
@@ -52,7 +57,7 @@ internal sealed class RunningServer : IAsyncDisposable
             "--WebSocket:AuthenticationTimeout=" + authenticationTimeout,
             "--WebSocket:CloseTimeout=00:00:02",
             "--WebSocket:MaxMessageBytes=8192"
-        });
+        }, configureServices);
         var server = new RunningServer(app, database);
         await app.StartAsync();
         return server;

@@ -22,6 +22,8 @@ public static class ServerApp
 
         builder.Services.AddSingleton<AccountConnections>();
         builder.Services.AddSingleton<MatchmakingQueue>();
+        builder.Services.AddSingleton<IMatchRandom, SystemMatchRandom>();
+        builder.Services.AddSingleton<Matchmaker>();
         builder.Services.AddSingleton<SocketAuthenticator>();
         builder.Services.AddSingleton<MessageDispatcher>();
         builder.Services.AddSingleton<ConnectionManager>();

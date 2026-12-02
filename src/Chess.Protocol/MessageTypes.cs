@@ -9,6 +9,7 @@ namespace Chess.Protocol
         public const string Echo = "echo";
         public const string QueueJoin = "queue_join";
         public const string QueueLeave = "queue_leave";
+        public const string MatchLeave = "match_leave";
 
         // Server to client.
         public const string AuthOk = "auth_ok";
@@ -16,6 +17,8 @@ namespace Chess.Protocol
         public const string Pong = "pong";
         public const string EchoReply = "echo_reply";
         public const string QueueStatus = "queue_status";
+        public const string MatchFound = "match_found";
+        public const string MatchEnded = "match_ended";
         public const string Error = "error";
     }
 }

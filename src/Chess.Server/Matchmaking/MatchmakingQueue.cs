@@ -64,6 +64,31 @@ public sealed class MatchmakingQueue
         }
     }
 
+    /// <summary>
+    /// Takes the first two waiting players out of the queue, oldest first, after dropping any that are closing.
+    /// Returns false, and takes nobody, if fewer than two remain.
+    /// </summary>
+    public bool TryTakePair(out ClientConnection? first, out ClientConnection? second)
+    {
+        lock (_lock)
+        {
+            _waiting.RemoveAll(c => c.IsClosing);
+
+            if (_waiting.Count < 2)
+            {
+                first = null;
+                second = null;
+                return false;
+            }
+
+            first = _waiting[0];
+            second = _waiting[1];
+            _waiting.RemoveRange(0, 2);
+            _logger.LogInformation("Two players left the queue to be paired. Waiting: {Count}", _waiting.Count);
+            return true;
+        }
+    }
+
     /// <summary>Takes the connection out of the queue. Returns false if it was not there.</summary>
     public bool Remove(ClientConnection connection)
     {

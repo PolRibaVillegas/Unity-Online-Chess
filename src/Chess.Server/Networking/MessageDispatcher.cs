@@ -8,14 +8,14 @@ namespace Chess.Server.Networking;
 public sealed class MessageDispatcher
 {
     private readonly SocketAuthenticator _authenticator;
-    private readonly MatchmakingQueue _queue;
+    private readonly Matchmaker _matchmaker;
     private readonly ILogger<MessageDispatcher> _logger;
 
     public MessageDispatcher(
-        SocketAuthenticator authenticator, MatchmakingQueue queue, ILogger<MessageDispatcher> logger)
+        SocketAuthenticator authenticator, Matchmaker matchmaker, ILogger<MessageDispatcher> logger)
     {
         _authenticator = authenticator;
-        _queue = queue;
+        _matchmaker = matchmaker;
         _logger = logger;
     }
 
@@ -78,12 +78,23 @@ public sealed class MessageDispatcher
 
             case MessageTypes.QueueJoin:
                 // Any payload is ignored. A repeated join keeps the place and answers with the same status.
-                SendQueueStatus(connection, envelope.Id, _queue.TryJoin(connection));
+                if (_matchmaker.Join(connection, envelope.Id) == JoinOutcome.AlreadyInMatch)
+                {
+                    SendError(connection, envelope.Id, ErrorCodes.AlreadyInMatch, "Leave the current match first.");
+                }
+
                 break;
 
             case MessageTypes.QueueLeave:
-                _queue.Remove(connection);
-                SendQueueStatus(connection, envelope.Id, false);
+                _matchmaker.LeaveQueue(connection, envelope.Id);
+                break;
+
+            case MessageTypes.MatchLeave:
+                if (!_matchmaker.LeaveMatch(connection, envelope.Id))
+                {
+                    SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in a match.");
+                }
+
                 break;
 
             default:
@@ -91,10 +102,6 @@ public sealed class MessageDispatcher
                 break;
         }
     }
-
-    private static void SendQueueStatus(ClientConnection connection, string? id, bool searching) =>
-        connection.Send(ProtocolCodec.Encode(
-            MessageTypes.QueueStatus, id, new QueueStatusPayload { Searching = searching }));
 
     private void SendError(ClientConnection connection, string? id, string code, string message)
     {
