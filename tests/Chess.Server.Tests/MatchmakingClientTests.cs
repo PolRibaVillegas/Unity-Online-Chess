@@ -104,9 +104,11 @@ public class MatchmakingClientTests
         Assert.Equal(MessageTypes.QueueJoin, Assert.Single(h.Sent).Type);
         Assert.Equal(MatchmakingState.Idle, h.Client.State);
         Assert.False(h.Client.CanSearch);
+        Assert.True(h.Client.IsBusy);
 
         h.Status(h.LastId, true);
 
+        Assert.False(h.Client.IsBusy);
         Assert.Equal(MatchmakingState.Searching, h.Client.State);
         Assert.True(h.Client.CanCancel);
         Assert.False(h.Client.CanSearch);

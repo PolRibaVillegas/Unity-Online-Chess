@@ -27,6 +27,9 @@ namespace ChessClient.App
         /// <summary>The login requests.</summary>
         public AuthClient Auth { get; private set; }
 
+        /// <summary>Searching for a match and the current match. It stays across scene changes.</summary>
+        public MatchmakingClient Matchmaking { get; private set; }
+
         /// <summary>Raised when the username or Elo of the current session is updated.</summary>
         public event Action SessionUpdated;
 
@@ -56,7 +59,12 @@ namespace ChessClient.App
                 NetworkClient.DefaultHttpAddress,
                 problem => Debug.LogWarning("[Login] " + problem));
 
+            Instance.Matchmaking = new MatchmakingClient(
+                Instance.Network.Messages, Instance.Network.Send, problem => Debug.LogWarning("[Matchmaking] " + problem));
+
             // The connection lives as long as this object, so these are never removed.
+            // Matchmaking comes first, so that it has reset before anything else reacts to a lost connection.
+            Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
             Instance.Network.Messages.On<AuthOkPayload>(MessageTypes.AuthOk, Instance.OnAuthenticated);
         }
@@ -118,7 +126,11 @@ namespace ChessClient.App
             _loginNotice = notice;
         }
 
-        private void OnDestroy() => Auth?.Dispose();
+        private void OnDestroy()
+        {
+            Matchmaking?.Dispose();
+            Auth?.Dispose();
+        }
 
         /// <summary>
         /// Logs out at once and removes the saved login. The server is told in the background,

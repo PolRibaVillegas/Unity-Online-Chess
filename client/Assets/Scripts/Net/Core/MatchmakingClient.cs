@@ -116,6 +116,9 @@ namespace ChessClient.Net
         /// <summary>True while the connection is open and logged in.</summary>
         public bool IsConnected => _connected;
 
+        /// <summary>True while a request waits for the server's answer.</summary>
+        public bool IsBusy => _pending != Request.None;
+
         public bool CanSearch => _connected && State == MatchmakingState.Idle && _pending == Request.None;
 
         public bool CanCancel => _connected && State == MatchmakingState.Searching && _pending == Request.None;
@@ -268,7 +271,7 @@ namespace ChessClient.Net
 
         private void OnError(ErrorPayload error, MessageEnvelope envelope)
         {
-            // Errors for other requests, such as the echo test, are not ours.
+            // Errors for other requests are not ours.
             if (!IsAnswerToPendingRequest(envelope)) return;
 
             Request request = FinishRequest();
