@@ -105,6 +105,7 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
 - It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection with an accepted login.
 - After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection with an accepted login.
 - Messages are not kept while disconnected, because an old request could be wrong after reconnecting.
+- Matchmaking (`MatchmakingClient`): one request is in flight at a time, and the client is `Searching` only after `queue_status` confirms it. Cancelling waits for the reply too. A `match_found` always wins, even over a cancel that is still in flight, and a later `queue_status` with `searching` false is ignored during a match. Leaving a match waits for the server's `match_ended`. An `error` reply to a request frees it, and `no_match` in answer to `match_leave` ends the match. A `match_found` with an unknown color is answered with `match_leave`. Any loss of the connection puts the client back to idle, ending a match with the cause "connection lost", and after reconnecting the player searches again.
 
 The client's timings are in `ConnectionSettings`.
 
