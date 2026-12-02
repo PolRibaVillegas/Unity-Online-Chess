@@ -51,6 +51,12 @@ namespace ChessClient.UI
             _status.text = DescribeStatus(game);
         }
 
+        /// <summary>Replaces the status with a plain text.</summary>
+        public void ShowText(string text)
+        {
+            _status.text = text;
+        }
+
         /// <summary>
         /// Writes the history in numbered pairs. The first number and color come from the
         /// starting position, which may be a FEN with black to move.

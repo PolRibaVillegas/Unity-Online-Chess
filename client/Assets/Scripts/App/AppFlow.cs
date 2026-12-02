@@ -30,6 +30,12 @@ namespace ChessClient.App
         /// <summary>Searching for a match and the current match. It stays across scene changes.</summary>
         public MatchmakingClient Matchmaking { get; private set; }
 
+        /// <summary>
+        /// True when the Game scene was opened for an online match, false for the local game.
+        /// The Game scene reads it when it starts.
+        /// </summary>
+        public bool OnlineGameRequested { get; private set; }
+
         /// <summary>Raised when the username or Elo of the current session is updated.</summary>
         public event Action SessionUpdated;
 
@@ -38,6 +44,9 @@ namespace ChessClient.App
 
         // Why the server ended the last login, until the login screen shows it.
         private string _loginNotice;
+
+        // Why the last match ended, until the main screen shows it.
+        private string _matchNotice;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Create()
@@ -66,6 +75,8 @@ namespace ChessClient.App
             // Matchmaking comes first, so that it has reset before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
+            Instance.Matchmaking.MatchFound += Instance.OnMatchFound;
+            Instance.Matchmaking.MatchEnded += Instance.OnMatchEnded;
             Instance.Network.Messages.On<AuthOkPayload>(MessageTypes.AuthOk, Instance.OnAuthenticated);
         }
 
@@ -86,6 +97,7 @@ namespace ChessClient.App
         public void LogIn(LoginResult login)
         {
             _loginNotice = null;
+            _matchNotice = null;
             Session = new PlayerSession(login.Username, login.Elo);
             _memory.Remember(login.Token, login.ExpiresAt);
             Network.Connect(NetworkClient.DefaultServerAddress, login.Token);
@@ -98,6 +110,44 @@ namespace ChessClient.App
             string notice = _loginNotice;
             _loginNotice = null;
             return notice;
+        }
+
+        /// <summary>Returns why the last match ended, once, or null.</summary>
+        public string TakeMatchNotice()
+        {
+            string notice = _matchNotice;
+            _matchNotice = null;
+            return notice;
+        }
+
+        // Both players go to the Game scene as soon as they are paired.
+        private void OnMatchFound(MatchInfo match)
+        {
+            _matchNotice = null;
+            OnlineGameRequested = true;
+            SceneManager.LoadScene(SceneNames.Game);
+        }
+
+        private void OnMatchEnded(MatchEndCause cause)
+        {
+            _matchNotice = MatchmakingTexts.MatchEnded(cause);
+
+            // Back to the menu from the online game. If the Game scene has not started yet,
+            // it sees that the match is over and does this itself. If the server is ending the login,
+            // OnConnectionStateChanged sends the player to the login screen instead.
+            if (Session != null && OnlineGameRequested && SceneManager.GetActiveScene().name == SceneNames.Game
+                && !LoginIsEnding())
+            {
+                GoToMain();
+            }
+        }
+
+        // True while the connection is down because the server ended the login for good.
+        private bool LoginIsEnding()
+        {
+            return Network.State == ConnectionState.Disconnected
+                && _memory.HasLogin
+                && LoginTexts.LoginEnded(Network.DisconnectCause) != null;
         }
 
         // The server's values are the newest. After a saved login, they are the first ones.
@@ -148,6 +198,9 @@ namespace ChessClient.App
             _loginNotice = null;
             Session = null;
             Network.Disconnect();
+
+            // Disconnecting ends a match, which sets this notice. Nobody will read it.
+            _matchNotice = null;
             GoToLogin();
         }
 
@@ -167,10 +220,23 @@ namespace ChessClient.App
             }
         }
 
-        public void GoToLogin() => SceneManager.LoadScene(SceneNames.Login);
+        public void GoToLogin()
+        {
+            OnlineGameRequested = false;
+            SceneManager.LoadScene(SceneNames.Login);
+        }
 
-        public void GoToMain() => SceneManager.LoadScene(SceneNames.Main);
+        public void GoToMain()
+        {
+            OnlineGameRequested = false;
+            SceneManager.LoadScene(SceneNames.Main);
+        }
 
-        public void GoToGame() => SceneManager.LoadScene(SceneNames.Game);
+        /// <summary>Opens the local game. An online match opens the Game scene by itself.</summary>
+        public void GoToGame()
+        {
+            OnlineGameRequested = false;
+            SceneManager.LoadScene(SceneNames.Game);
+        }
     }
 }

@@ -36,6 +36,9 @@ namespace ChessClient.Screens
             _status = UiFactory.CreateLabel(canvas, "", 36f, center, new Vector2(0f, 170f), new Vector2(1500f, 70f));
             _notice = UiFactory.CreateLabel(canvas, "", 30f, center, new Vector2(0f, 110f), new Vector2(1500f, 50f));
 
+            // Why the last match ended, if the player has just come back from it.
+            _notice.text = AppFlow.Instance.TakeMatchNotice() ?? "";
+
             // One button that starts the search, cancels it or leaves the match, as the state allows.
             _mainButton = UiFactory.CreateButton(
                 canvas, MatchmakingTexts.FindMatch, center, new Vector2(0f, 20f), OnMainButton);
@@ -93,6 +96,8 @@ namespace ChessClient.Screens
 
         private void OnMatchEnded(MatchEndCause cause)
         {
+            // Shown here, so the stored notice is not shown again later.
+            AppFlow.Instance.TakeMatchNotice();
             if (_notice != null) _notice.text = MatchmakingTexts.MatchEnded(cause);
         }
 
