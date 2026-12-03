@@ -17,8 +17,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 2 | Unity offline prototype (hot-seat) | Done |
 | 3 | Server skeleton and protocol | Done |
 | 4 | Accounts and login | Done |
-| 5 | Main scene and matchmaking | Next |
-| 6 | Authoritative match | Pending |
+| 5 | Main scene and matchmaking | Done |
+| 6 | Authoritative match | Next |
 | 7 | Disconnection and reconnection | Pending |
 | 8 | Elo and persistence | Pending |
 | 9 | Hardening and testing | Pending |
