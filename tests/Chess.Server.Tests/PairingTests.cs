@@ -304,6 +304,25 @@ public class PairingTests
         }
     }
 
+    [Fact]
+    public async Task ServerShutdown_DoesNotTellEitherPlayerThatTheOpponentDisconnected()
+    {
+        await using var server = await RunningServer.StartAsync();
+        var (first, second) = await PairAsync(server);
+        using (first)
+        using (second)
+        {
+            // The stop may wait for the clients to answer the close, so it runs while they read.
+            Task stopping = server.StopAsync();
+
+            // The first message each player gets is the close, never "match_ended".
+            Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await first.ReceiveCloseAsync());
+            Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await second.ReceiveCloseAsync());
+            await stopping.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
+        }
+    }
+
     /// <summary>Two authenticated, paired clients. Both have read their "match_found".</summary>
     private static async Task<(ClientWebSocket First, ClientWebSocket Second)> PairAsync(
         RunningServer server, string? firstToken = null)

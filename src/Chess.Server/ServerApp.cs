@@ -41,7 +41,13 @@ public static class ServerApp
 
         // Close the sockets before the web server stops, so clients are told why.
         ConnectionManager manager = app.Services.GetRequiredService<ConnectionManager>();
-        app.Lifetime.ApplicationStopping.Register(manager.CloseAll);
+        // The matchmaker goes first, so a match ending because of the shutdown is not reported to the opponent.
+        Matchmaker matchmaker = app.Services.GetRequiredService<Matchmaker>();
+        app.Lifetime.ApplicationStopping.Register(() =>
+        {
+            matchmaker.BeginShutdown();
+            manager.CloseAll();
+        });
 
         return app;
     }

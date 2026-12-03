@@ -27,6 +27,7 @@ public sealed class Matchmaker
     private readonly MatchmakingQueue _queue;
     private readonly IMatchRandom _random;
     private readonly ILogger<Matchmaker> _logger;
+    private bool _stopping;
 
     public Matchmaker(MatchmakingQueue queue, IMatchRandom random, ILogger<Matchmaker> logger)
     {
@@ -105,8 +106,21 @@ public sealed class Matchmaker
     }
 
     /// <summary>
+    /// Called when the server starts to stop, before the connections are closed. From then on a
+    /// connection that ends does not tell its opponent, because the opponent's connection is closing
+    /// too and its client must see the lost connection, not "opponent disconnected".
+    /// </summary>
+    public void BeginShutdown()
+    {
+        lock (_lock)
+        {
+            _stopping = true;
+        }
+    }
+
+    /// <summary>
     /// Removes a connection that is closing or has ended from the queue and from its match, and tells
-    /// the opponent. Safe to call again for the same connection.
+    /// the opponent, unless the server is stopping. Safe to call again for the same connection.
     /// </summary>
     public void ConnectionEnded(ClientConnection connection)
     {
@@ -120,7 +134,10 @@ public sealed class Matchmaker
             }
 
             End(match);
-            SendMatchEnded(match.OpponentOf(connection), null, match, MatchEndReasons.OpponentDisconnected);
+            if (!_stopping)
+            {
+                SendMatchEnded(match.OpponentOf(connection), null, match, MatchEndReasons.OpponentDisconnected);
+            }
         }
     }
 
