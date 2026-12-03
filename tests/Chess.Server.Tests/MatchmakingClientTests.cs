@@ -546,6 +546,8 @@ public class MatchmakingClientTests
             // NetworkClient needs no other handler for the login replies either.
             _router.On(MessageTypes.AuthOk, _ => { });
             _router.On(MessageTypes.AuthFailed, _ => { });
+            // The client handles the game itself from step 4 of Phase 6.
+            _router.On(MessageTypes.MatchState, _ => { });
 
             Client = new MatchmakingClient(_router, Send, Problems.Add);
             Client.MatchEnded += Ended.Add;

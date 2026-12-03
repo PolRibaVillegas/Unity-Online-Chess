@@ -32,6 +32,12 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `match_leave` | Client to server | none |
 | `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`), all required |
 | `match_ended` | Server to client | `matchId` and `reason`: `you_left`, `opponent_left` or `opponent_disconnected` |
+| `move` | Client to server | `matchId`, `from` and `to` (required), `promotion` (optional) |
+| `request_state` | Client to server | `matchId`, required |
+| `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen` and `status` (`ongoing`), all required |
+| `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion) and `fen` |
+| `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
+| `game_over` | Server to client | `matchId`, `result` and `reason`, see [Game](#game) |
 
 Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`.
 
@@ -45,18 +51,49 @@ Both queue messages need an authenticated connection, and both are answered with
 - The server removes a player from the queue, with no message, as soon as their connection starts closing (disconnect, replaced login, logout, shutdown) or ends for any other reason, such as 15 seconds without a message. The client must join again after reconnecting.
 - A connection that is silent but not yet dropped can stay queued for up to 15 seconds.
 
-### Pairing and the temporary match
+### Pairing and the match
 
-Phase 6 replaces what follows the pairing: until then a match is only held in the server's memory.
+A match is only held in the server's memory.
 
 - When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
-- The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment.
+- The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment; the server does not run clocks yet. After `match_found`, both players get `match_state`, with no `id`.
 - A player in a match cannot join the queue: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
 - `match_leave` ends the match. The sender gets `match_ended` with `you_left`, copying the request's `id`. The opponent gets `match_ended` with `opponent_left`, with no `id`. Without a match, `match_leave` gets an `error` with `no_match`.
 - If a player's connection starts closing (closed, silent for 15 seconds, replaced, logged out, shutdown), the opponent gets `match_ended` with `opponent_disconnected`. The match is not kept for a reconnect.
 - After `match_ended` both players can join the queue again.
 - A player whose connection broke but is not yet dropped can still be paired. Their opponent then gets `opponent_disconnected` within about 15 seconds.
 - In the rare case that sending `match_found` to one player fails right away because that connection is overloaded, the other player can get `match_ended` with `opponent_disconnected` for a `matchId` they never received. A client ignores a `match_ended` for a match it does not know.
+
+## Game
+
+The server holds the position and decides every move. Squares are lowercase names such as `e2`. A piece is named by its id: `queen`, `rook`, `bishop` or `knight`.
+
+- `move` is accepted from the player whose turn it is. Both players get `move_applied`; only the mover's copies the `id`. `ply` is the number of moves applied in this match, so the first is 1. `fen` is the position after the move.
+- A promotion without `promotion` becomes a queen. A `promotion` on any other move, or one the piece cannot become, makes the move illegal.
+- A refused move gets `move_rejected`, which copies the `id`, then `match_state` with no `id`. The opponent gets nothing, and the match is unchanged.
+- A `move` without readable `matchId`, `from` and `to`, or with an unreadable `promotion` (such as an object), gets an `error` with `invalid_payload`.
+- A `move` or `request_state` for a match the sender is not in, including a finished one, gets an `error` with `no_match`.
+- `request_state` is answered with `match_state`, which copies the `id`.
+- `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history.
+
+When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. The match is removed at once, with no `match_ended`, and both players can join the queue again.
+
+| `result` | `reason` |
+|---|---|
+| `white` or `black` (the winner) | `checkmate` |
+| `draw` | `stalemate`, `threefold_repetition`, `fifty_moves` or `insufficient_material` |
+
+The repetition and 50-move draws are applied by the server; no player has to claim them.
+
+### Test start position
+
+In the Development environment only, the setting `Match:StartFen` makes every match start from that position:
+
+```powershell
+dotnet run --project src/Chess.Server -- "--Match:StartFen=k7/8/1K6/8/8/8/8/7R w - - 0 1"
+```
+
+The server does not start if the position is invalid or already finished. Without the setting, matches start from the normal position.
 
 ## Connection
 

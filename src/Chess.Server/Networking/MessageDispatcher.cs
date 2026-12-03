@@ -97,6 +97,32 @@ public sealed class MessageDispatcher
 
                 break;
 
+            case MessageTypes.Move:
+                if (!ProtocolCodec.TryReadPayload(envelope, out MovePayload move))
+                {
+                    SendError(connection, envelope.Id,
+                        ErrorCodes.InvalidPayload, "move needs \"matchId\", \"from\" and \"to\" strings, and takes an optional \"promotion\" string.");
+                }
+                else if (!_matchmaker.Move(connection, envelope.Id, move))
+                {
+                    SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in that match.");
+                }
+
+                break;
+
+            case MessageTypes.RequestState:
+                if (!ProtocolCodec.TryReadPayload(envelope, out RequestStatePayload request))
+                {
+                    SendError(connection, envelope.Id,
+                        ErrorCodes.InvalidPayload, "request_state needs a \"matchId\" string.");
+                }
+                else if (!_matchmaker.SendState(connection, envelope.Id, request.MatchId))
+                {
+                    SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in that match.");
+                }
+
+                break;
+
             default:
                 SendError(connection, envelope.Id, ErrorCodes.UnknownType, "The server does not handle this type.");
                 break;

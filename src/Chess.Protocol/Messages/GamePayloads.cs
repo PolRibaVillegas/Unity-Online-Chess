@@ -1,0 +1,145 @@
+using System.Collections.Generic;
+using Newtonsoft.Json;
+
+namespace Chess.Protocol.Messages
+{
+    /// <summary>
+    /// Payload of "move": what the player wants to play. Squares are names such as "e2",
+    /// and the promotion is a piece id such as "queen".
+    /// </summary>
+    public sealed class MovePayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+
+        [JsonProperty("from", Required = Required.Always)]
+        public string From { get; set; }
+
+        [JsonProperty("to", Required = Required.Always)]
+        public string To { get; set; }
+
+        /// <summary>Null when no piece is chosen.</summary>
+        [JsonProperty("promotion", NullValueHandling = NullValueHandling.Ignore)]
+        public string Promotion { get; set; }
+    }
+
+    /// <summary>Payload of "request_state".</summary>
+    public sealed class RequestStatePayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+    }
+
+    /// <summary>One applied move inside "match_state".</summary>
+    public sealed class PlayedMovePayload
+    {
+        [JsonProperty("from", Required = Required.Always)]
+        public string From { get; set; }
+
+        [JsonProperty("to", Required = Required.Always)]
+        public string To { get; set; }
+
+        /// <summary>Null unless the move was a promotion.</summary>
+        [JsonProperty("promotion", NullValueHandling = NullValueHandling.Ignore)]
+        public string Promotion { get; set; }
+    }
+
+    /// <summary>Payload of "match_state": everything needed to rebuild the game.</summary>
+    public sealed class MatchStatePayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+
+        [JsonProperty("startFen", Required = Required.Always)]
+        public string StartFen { get; set; }
+
+        /// <summary>The moves applied since <see cref="StartFen"/>, oldest first.</summary>
+        [JsonProperty("moves", Required = Required.Always)]
+        public List<PlayedMovePayload> Moves { get; set; }
+
+        [JsonProperty("fen", Required = Required.Always)]
+        public string Fen { get; set; }
+
+        /// <summary>One of <see cref="MatchStatuses"/>.</summary>
+        [JsonProperty("status", Required = Required.Always)]
+        public string Status { get; set; }
+    }
+
+    public static class MatchStatuses
+    {
+        public const string Ongoing = "ongoing";
+    }
+
+    /// <summary>Payload of "move_applied", sent to both players.</summary>
+    public sealed class MoveAppliedPayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+
+        /// <summary>The number of moves applied in the match, this one included.</summary>
+        [JsonProperty("ply", Required = Required.Always)]
+        public int Ply { get; set; }
+
+        [JsonProperty("from", Required = Required.Always)]
+        public string From { get; set; }
+
+        [JsonProperty("to", Required = Required.Always)]
+        public string To { get; set; }
+
+        /// <summary>Null unless the move was a promotion.</summary>
+        [JsonProperty("promotion", NullValueHandling = NullValueHandling.Ignore)]
+        public string Promotion { get; set; }
+
+        /// <summary>The position after the move.</summary>
+        [JsonProperty("fen", Required = Required.Always)]
+        public string Fen { get; set; }
+    }
+
+    /// <summary>Payload of "move_rejected", sent only to the player who sent the move.</summary>
+    public sealed class MoveRejectedPayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+
+        /// <summary>One of <see cref="MoveRejectReasons"/>.</summary>
+        [JsonProperty("reason", Required = Required.Always)]
+        public string Reason { get; set; }
+    }
+
+    public static class MoveRejectReasons
+    {
+        public const string IllegalMove = "illegal_move";
+        public const string NotYourTurn = "not_your_turn";
+    }
+
+    /// <summary>Payload of "game_over", sent to both players.</summary>
+    public sealed class GameOverPayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+
+        /// <summary>One of <see cref="GameResults"/>.</summary>
+        [JsonProperty("result", Required = Required.Always)]
+        public string Result { get; set; }
+
+        /// <summary>One of <see cref="GameOverReasons"/>.</summary>
+        [JsonProperty("reason", Required = Required.Always)]
+        public string Reason { get; set; }
+    }
+
+    public static class GameResults
+    {
+        public const string White = "white";
+        public const string Black = "black";
+        public const string Draw = "draw";
+    }
+
+    public static class GameOverReasons
+    {
+        public const string Checkmate = "checkmate";
+        public const string Stalemate = "stalemate";
+        public const string ThreefoldRepetition = "threefold_repetition";
+        public const string FiftyMoves = "fifty_moves";
+        public const string InsufficientMaterial = "insufficient_material";
+    }
+}

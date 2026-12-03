@@ -10,6 +10,8 @@ namespace Chess.Protocol
         public const string QueueJoin = "queue_join";
         public const string QueueLeave = "queue_leave";
         public const string MatchLeave = "match_leave";
+        public const string Move = "move";
+        public const string RequestState = "request_state";
 
         // Server to client.
         public const string AuthOk = "auth_ok";
@@ -19,6 +21,10 @@ namespace Chess.Protocol
         public const string QueueStatus = "queue_status";
         public const string MatchFound = "match_found";
         public const string MatchEnded = "match_ended";
+        public const string MatchState = "match_state";
+        public const string MoveApplied = "move_applied";
+        public const string MoveRejected = "move_rejected";
+        public const string GameOver = "game_over";
         public const string Error = "error";
     }
 }

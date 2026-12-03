@@ -23,6 +23,9 @@ public static class ServerApp
         builder.Services.AddSingleton<AccountConnections>();
         builder.Services.AddSingleton<MatchmakingQueue>();
         builder.Services.AddSingleton<IMatchRandom, SystemMatchRandom>();
+        // Throws here, before the server starts, if a development start position is not usable.
+        builder.Services.AddSingleton(MatchSettings.Create(
+            builder.Configuration[MatchSettings.StartFenKey], builder.Environment.IsDevelopment()));
         builder.Services.AddSingleton<Matchmaker>();
         builder.Services.AddSingleton<SocketAuthenticator>();
         builder.Services.AddSingleton<MessageDispatcher>();

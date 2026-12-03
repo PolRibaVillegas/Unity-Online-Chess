@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Chess.Server.Tests;
 
-/// <summary>Pairing and the temporary match, through real sockets.</summary>
+/// <summary>Pairing, leaving and disconnecting, through real sockets.</summary>
 public class PairingTests
 {
     /// <summary>Always gives the same answer, so a test can know who plays white.</summary>
@@ -323,7 +323,7 @@ public class PairingTests
         }
     }
 
-    /// <summary>Two authenticated, paired clients. Both have read their "match_found".</summary>
+    /// <summary>Two authenticated, paired clients. Both have read their "match_found" and "match_state".</summary>
     private static async Task<(ClientWebSocket First, ClientWebSocket Second)> PairAsync(
         RunningServer server, string? firstToken = null)
     {
@@ -334,6 +334,8 @@ public class PairingTests
         await JoinAsync(second);
         await ReadAsync<MatchFoundPayload>(first, MessageTypes.MatchFound);
         await ReadAsync<MatchFoundPayload>(second, MessageTypes.MatchFound);
+        await ReadAsync<MatchStatePayload>(first, MessageTypes.MatchState);
+        await ReadAsync<MatchStatePayload>(second, MessageTypes.MatchState);
         return (first, second);
     }
 

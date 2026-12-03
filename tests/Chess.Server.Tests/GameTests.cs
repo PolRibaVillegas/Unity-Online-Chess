@@ -1,0 +1,225 @@
+using System.Net.WebSockets;
+using Chess.Protocol;
+using Chess.Protocol.Messages;
+using Chess.Server.Matchmaking;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Chess.Server.Tests;
+
+/// <summary>Playing a match through real sockets.</summary>
+public class GameTests
+{
+    private sealed class FirstIsWhite : IMatchRandom
+    {
+        public bool FirstPlayerIsWhite() => true;
+    }
+
+    private sealed record Game(
+        RunningServer Server, ClientWebSocket White, ClientWebSocket Black, string MatchId, MatchStatePayload Start)
+        : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            White.Dispose();
+            Black.Dispose();
+            await Server.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Pairing_SendsBothPlayersTheStartingState()
+    {
+        await using Game game = await StartAsync();
+
+        Assert.Equal(game.MatchId, game.Start.MatchId);
+        Assert.Equal("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", game.Start.StartFen);
+        Assert.Equal(game.Start.StartFen, game.Start.Fen);
+        Assert.Empty(game.Start.Moves);
+        Assert.Equal(MatchStatuses.Ongoing, game.Start.Status);
+    }
+
+    [Fact]
+    public async Task ALegalMove_ReachesBothPlayers()
+    {
+        await using Game game = await StartAsync();
+
+        await MoveAsync(game.White, game.MatchId, "e2", "e4", id: "mv");
+
+        MessageEnvelope mine = await game.White.ReceiveMessageAsync();
+        MessageEnvelope theirs = await game.Black.ReceiveMessageAsync();
+        Assert.Equal(MessageTypes.MoveApplied, mine.Type);
+        Assert.Equal("mv", mine.Id);
+        Assert.Equal(MessageTypes.MoveApplied, theirs.Type);
+        Assert.Null(theirs.Id);
+        Assert.True(ProtocolCodec.TryReadPayload(theirs, out MoveAppliedPayload applied));
+        Assert.Equal(1, applied.Ply);
+        Assert.Equal("e2", applied.From);
+        Assert.Equal("e4", applied.To);
+        Assert.Null(applied.Promotion);
+    }
+
+    [Theory]
+    [InlineData(true, "e2", "e5", MoveRejectReasons.IllegalMove)]
+    [InlineData(false, "e7", "e5", MoveRejectReasons.NotYourTurn)]
+    public async Task ARefusedMove_IsAnsweredWithTheStateAndTheOpponentSeesNothing(
+        bool white, string from, string to, string reason)
+    {
+        await using Game game = await StartAsync();
+        ClientWebSocket sender = white ? game.White : game.Black;
+        ClientWebSocket other = white ? game.Black : game.White;
+
+        await MoveAsync(sender, game.MatchId, from, to, id: "bad");
+
+        MessageEnvelope rejected = await sender.ReceiveMessageAsync();
+        Assert.Equal(MessageTypes.MoveRejected, rejected.Type);
+        Assert.Equal("bad", rejected.Id);
+        Assert.True(ProtocolCodec.TryReadPayload(rejected, out MoveRejectedPayload payload));
+        Assert.Equal(reason, payload.Reason);
+
+        MessageEnvelope state = await sender.ReceiveMessageAsync();
+        Assert.Equal(MessageTypes.MatchState, state.Type);
+        Assert.Null(state.Id);
+        Assert.True(ProtocolCodec.TryReadPayload(state, out MatchStatePayload match));
+        Assert.Equal(game.Start.Fen, match.Fen);
+        await other.AssertAnswersPingAsync();
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"matchId\":\"x\",\"from\":\"e2\"}")]
+    [InlineData("{\"matchId\":\"x\",\"from\":null,\"to\":\"e4\"}")]
+    [InlineData("{\"matchId\":\"x\",\"from\":{\"a\":1},\"to\":\"e4\"}")]
+    [InlineData("{\"matchId\":\"x\",\"from\":\"e2\",\"to\":[\"e4\"]}")]
+    public async Task AMalformedMove_IsAnErrorAndTheMatchGoesOn(string payload)
+    {
+        await using Game game = await StartAsync();
+
+        await game.White.SendTextAsync("{\"type\":\"move\",\"id\":\"x1\",\"payload\":" + payload + "}");
+
+        await AssertErrorAsync(game.White, "x1", ErrorCodes.InvalidPayload);
+        await MoveAsync(game.White, game.MatchId, "e2", "e4");
+        Assert.Equal(1, (await ReadAsync<MoveAppliedPayload>(game.Black, MessageTypes.MoveApplied)).Ply);
+    }
+
+    [Fact]
+    public async Task AMoveForAnotherMatch_IsRefused()
+    {
+        await using Game game = await StartAsync();
+
+        await MoveAsync(game.White, "some-other-match", "e2", "e4", id: "old");
+
+        await AssertErrorAsync(game.White, "old", ErrorCodes.NoMatch);
+        await game.Black.AssertAnswersPingAsync();
+    }
+
+    [Fact]
+    public async Task APlayerOutsideTheMatch_CannotMoveInIt()
+    {
+        await using Game game = await StartAsync();
+        using var outsider = await game.Server.ConnectAuthenticatedAsync(
+            await game.Server.CreateSessionAsync("Outsider"));
+
+        await MoveAsync(outsider, game.MatchId, "e2", "e4", id: "hack");
+        await AssertErrorAsync(outsider, "hack", ErrorCodes.NoMatch);
+        await outsider.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.RequestState, "peek", new RequestStatePayload { MatchId = game.MatchId }));
+        await AssertErrorAsync(outsider, "peek", ErrorCodes.NoMatch);
+
+        await game.White.AssertAnswersPingAsync();
+    }
+
+    [Fact]
+    public async Task RequestState_ReturnsTheMovesPlayed()
+    {
+        await using Game game = await StartAsync();
+        await PlayAsync(game, game.White, "e2", "e4");
+        await PlayAsync(game, game.Black, "e7", "e5");
+
+        await game.Black.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.RequestState, "st", new RequestStatePayload { MatchId = game.MatchId }));
+
+        MessageEnvelope reply = await game.Black.ReceiveMessageAsync();
+        Assert.Equal(MessageTypes.MatchState, reply.Type);
+        Assert.Equal("st", reply.Id);
+        Assert.True(ProtocolCodec.TryReadPayload(reply, out MatchStatePayload state));
+        Assert.Equal(new[] { "e2e4", "e7e5" }, state.Moves.Select(move => move.From + move.To).ToArray());
+        Assert.Equal(game.Start.Fen, state.StartFen);
+        Assert.NotEqual(state.StartFen, state.Fen);
+    }
+
+    [Fact]
+    public async Task Checkmate_EndsTheMatchForBothAndBothCanSearchAgain()
+    {
+        await using Game game = await StartAsync();
+        await PlayAsync(game, game.White, "f2", "f3");
+        await PlayAsync(game, game.Black, "e7", "e5");
+        await PlayAsync(game, game.White, "g2", "g4");
+
+        await PlayAsync(game, game.Black, "d8", "h4");
+
+        foreach (ClientWebSocket player in new[] { game.White, game.Black })
+        {
+            GameOverPayload over = await ReadAsync<GameOverPayload>(player, MessageTypes.GameOver);
+            Assert.Equal(game.MatchId, over.MatchId);
+            Assert.Equal(GameResults.Black, over.Result);
+            Assert.Equal(GameOverReasons.Checkmate, over.Reason);
+        }
+
+        Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+        await MoveAsync(game.White, game.MatchId, "a2", "a3", id: "late");
+        await AssertErrorAsync(game.White, "late", ErrorCodes.NoMatch);
+        await game.White.SendTextAsync(ProtocolCodec.Encode(MessageTypes.QueueJoin, "again"));
+        Assert.True((await ReadAsync<QueueStatusPayload>(game.White, MessageTypes.QueueStatus)).Searching);
+    }
+
+    private static async Task<Game> StartAsync()
+    {
+        RunningServer server = await RunningServer.StartAsync(
+            configureServices: services => services.AddSingleton<IMatchRandom>(new FirstIsWhite()));
+        ClientWebSocket white = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("White"));
+        ClientWebSocket black = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("Black"));
+
+        await white.SendTextAsync(ProtocolCodec.Encode(MessageTypes.QueueJoin, "w"));
+        await ReadAsync<QueueStatusPayload>(white, MessageTypes.QueueStatus);
+        await black.SendTextAsync(ProtocolCodec.Encode(MessageTypes.QueueJoin, "b"));
+        await ReadAsync<QueueStatusPayload>(black, MessageTypes.QueueStatus);
+
+        MatchFoundPayload found = await ReadAsync<MatchFoundPayload>(white, MessageTypes.MatchFound);
+        await ReadAsync<MatchFoundPayload>(black, MessageTypes.MatchFound);
+        MatchStatePayload start = await ReadAsync<MatchStatePayload>(white, MessageTypes.MatchState);
+        await ReadAsync<MatchStatePayload>(black, MessageTypes.MatchState);
+
+        return new Game(server, white, black, found.MatchId, start);
+    }
+
+    private static Task MoveAsync(
+        ClientWebSocket player, string matchId, string from, string to, string id = "mv") =>
+        player.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Move, id, new MovePayload { MatchId = matchId, From = from, To = to }));
+
+    // Plays a move that must be accepted, and reads "move_applied" on both sides.
+    private static async Task PlayAsync(Game game, ClientWebSocket player, string from, string to)
+    {
+        await MoveAsync(player, game.MatchId, from, to);
+        await ReadAsync<MoveAppliedPayload>(game.White, MessageTypes.MoveApplied);
+        await ReadAsync<MoveAppliedPayload>(game.Black, MessageTypes.MoveApplied);
+    }
+
+    private static async Task<T> ReadAsync<T>(ClientWebSocket client, string type) where T : class
+    {
+        MessageEnvelope message = await client.ReceiveMessageAsync();
+        Assert.Equal(type, message.Type);
+        Assert.True(ProtocolCodec.TryReadPayload(message, out T payload));
+        return payload;
+    }
+
+    private static async Task AssertErrorAsync(ClientWebSocket client, string id, string code)
+    {
+        MessageEnvelope reply = await client.ReceiveMessageAsync();
+
+        Assert.Equal(MessageTypes.Error, reply.Type);
+        Assert.Equal(id, reply.Id);
+        Assert.True(ProtocolCodec.TryReadPayload(reply, out ErrorPayload error));
+        Assert.Equal(code, error.Code);
+    }
+}
