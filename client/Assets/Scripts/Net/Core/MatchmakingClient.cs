@@ -15,7 +15,7 @@ namespace ChessClient.Net
         /// <summary>The server confirmed that the player is in the queue.</summary>
         Searching,
 
-        /// <summary>Paired. The temporary match of Phase 5 lasts until it is left or ended.</summary>
+        /// <summary>Paired, until the game is over or the match is left or ended.</summary>
         InMatch
     }
 
@@ -62,6 +62,7 @@ namespace ChessClient.Net
 
     /// <summary>
     /// The player's side of matchmaking: searching, cancelling, being paired and leaving the match.
+    /// The game itself is followed by <see cref="OnlineGame"/>; here "game_over" only ends the match.
     /// It sends the requests and follows the server's answers. It does not talk to the network itself:
     /// the owner gives it the message router, a way to send, and the connection state changes.
     /// Use it from one thread (in Unity, the main thread).
@@ -105,6 +106,7 @@ namespace ChessClient.Net
             _subscriptions.Add(router.On<QueueStatusPayload>(MessageTypes.QueueStatus, OnQueueStatus));
             _subscriptions.Add(router.On<MatchFoundPayload>(MessageTypes.MatchFound, OnMatchFound));
             _subscriptions.Add(router.On<MatchEndedPayload>(MessageTypes.MatchEnded, OnMatchEnded));
+            _subscriptions.Add(router.On<GameOverPayload>(MessageTypes.GameOver, OnGameOver));
             _subscriptions.Add(router.On<ErrorPayload>(MessageTypes.Error, OnError));
         }
 
@@ -131,7 +133,10 @@ namespace ChessClient.Net
         /// <summary>Raised when the player is paired. <see cref="CurrentMatch"/> is already set.</summary>
         public event Action<MatchInfo> MatchFound;
 
-        /// <summary>Raised when a match ends. <see cref="State"/> is already <see cref="MatchmakingState.Idle"/>.</summary>
+        /// <summary>
+        /// Raised when a match ends without a result. <see cref="State"/> is already
+        /// <see cref="MatchmakingState.Idle"/>. A "game_over" does not raise it.
+        /// </summary>
         public event Action<MatchEndCause> MatchEnded;
 
         /// <summary>Asks to join the queue. Returns false, sending nothing, if <see cref="CanSearch"/> is false.</summary>
@@ -267,6 +272,16 @@ namespace ChessClient.Net
             }
 
             EndMatch(CauseOf(ended.Reason));
+        }
+
+        // The game has a result: the player is free to search again, and the screen keeps showing it.
+        private void OnGameOver(GameOverPayload over, MessageEnvelope envelope)
+        {
+            if (State != MatchmakingState.InMatch || CurrentMatch.MatchId != over.MatchId) return;
+
+            State = MatchmakingState.Idle;
+            CurrentMatch = null;
+            Changed?.Invoke();
         }
 
         private void OnError(ErrorPayload error, MessageEnvelope envelope)

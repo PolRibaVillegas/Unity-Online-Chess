@@ -533,7 +533,7 @@ public class MatchmakingClientTests
     /// A client as the game builds it: the real connection, a router and a MatchmakingClient. The events of
     /// the connection are handled the way NetworkClient does on Unity's main thread, here whenever a test waits.
     /// </summary>
-    private sealed class MatchmakingPlayer : IAsyncDisposable
+    internal sealed class MatchmakingPlayer : IAsyncDisposable
     {
         private readonly ServerConnection _connection;
         private readonly MessageRouter _router;
@@ -546,10 +546,9 @@ public class MatchmakingClientTests
             // NetworkClient needs no other handler for the login replies either.
             _router.On(MessageTypes.AuthOk, _ => { });
             _router.On(MessageTypes.AuthFailed, _ => { });
-            // The client handles the game itself from step 4 of Phase 6.
-            _router.On(MessageTypes.MatchState, _ => { });
-
             Client = new MatchmakingClient(_router, Send, Problems.Add);
+            Game = new OnlineGame(_router, Send, Problems.Add, () => 0);
+            Client.MatchFound += Game.Begin;
             Client.MatchEnded += Ended.Add;
 
             _connection = new ServerConnection(address, settings, token);
@@ -557,6 +556,8 @@ public class MatchmakingClientTests
         }
 
         public MatchmakingClient Client { get; }
+
+        public OnlineGame Game { get; }
 
         public List<string> Problems { get; } = new();
 

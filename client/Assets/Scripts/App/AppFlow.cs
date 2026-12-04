@@ -30,6 +30,9 @@ namespace ChessClient.App
         /// <summary>Searching for a match and the current match. It stays across scene changes.</summary>
         public MatchmakingClient Matchmaking { get; private set; }
 
+        /// <summary>The game of the online match. It stays across scene changes.</summary>
+        public OnlineGame Online { get; private set; }
+
         /// <summary>
         /// True when the Game scene was opened for an online match, false for the local game.
         /// The Game scene reads it when it starts.
@@ -71,10 +74,16 @@ namespace ChessClient.App
             Instance.Matchmaking = new MatchmakingClient(
                 Instance.Network.Messages, Instance.Network.Send, problem => Debug.LogWarning("[Matchmaking] " + problem));
 
+            Instance.Online = new OnlineGame(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Game] " + problem), () => Time.realtimeSinceStartupAsDouble);
+
             // The connection lives as long as this object, so these are never removed.
             // Matchmaking comes first, so that it has reset before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
+            // The game starts before the scene changes, because "match_state" follows at once.
+            Instance.Matchmaking.MatchFound += Instance.Online.Begin;
             Instance.Matchmaking.MatchFound += Instance.OnMatchFound;
             Instance.Matchmaking.MatchEnded += Instance.OnMatchEnded;
             Instance.Network.Messages.On<AuthOkPayload>(MessageTypes.AuthOk, Instance.OnAuthenticated);
@@ -132,6 +141,9 @@ namespace ChessClient.App
         {
             _matchNotice = MatchmakingTexts.MatchEnded(cause);
 
+            // No result: there is nothing left to show.
+            Online.Clear();
+
             // Back to the menu from the online game. If the Game scene has not started yet,
             // it sees that the match is over and does this itself. If the server is ending the login,
             // OnConnectionStateChanged sends the player to the login screen instead.
@@ -179,6 +191,7 @@ namespace ChessClient.App
         private void OnDestroy()
         {
             Matchmaking?.Dispose();
+            Online?.Dispose();
             Auth?.Dispose();
         }
 
@@ -198,6 +211,9 @@ namespace ChessClient.App
             _loginNotice = null;
             Session = null;
             Network.Disconnect();
+
+            // A finished game is still held after "game_over"; the next user must not see it.
+            Online.Clear();
 
             // Disconnecting ends a match, which sets this notice. Nobody will read it.
             _matchNotice = null;
