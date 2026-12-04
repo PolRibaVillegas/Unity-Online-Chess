@@ -89,7 +89,7 @@ internal sealed class FakeTime : TimeProvider
         {
             lock (_owner._lock)
             {
-                Due = dueTime == System.Threading.Timeout.InfiniteTimeSpan ? null : _owner._now + dueTime.Ticks;
+                Due = dueTime == Timeout.InfiniteTimeSpan ? null : _owner._now + dueTime.Ticks;
                 return true;
             }
         }
