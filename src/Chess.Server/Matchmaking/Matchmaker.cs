@@ -1,3 +1,4 @@
+using Chess.Core;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Networking;
@@ -14,6 +15,19 @@ public enum JoinOutcome
 
     /// <summary>The player is in a match and must leave it first. No reply was sent.</summary>
     AlreadyInMatch
+}
+
+/// <summary>What a resignation or draw message did, as far as the sender's reply is concerned.</summary>
+public enum ActionOutcome
+{
+    /// <summary>It was carried out, and the messages are sent.</summary>
+    Done,
+
+    /// <summary>The player is not in that match, or it has just ended on time.</summary>
+    NoMatch,
+
+    OfferNotAllowed,
+    NoOffer
 }
 
 /// <summary>
@@ -209,6 +223,61 @@ public sealed class Matchmaker
     }
 
     /// <summary>
+    /// Carries out "resign", "draw_offer", "draw_accept" or "draw_decline". A game that ends sends
+    /// "game_over" to both players; an offer or a refusal of one is told to both, with the request id
+    /// for the sender. For any other outcome than Done, no reply was sent to the request.
+    /// </summary>
+    /// <param name="type">One of those four message types.</param>
+    public ActionOutcome Act(ClientConnection connection, string? requestId, string type, string matchId)
+    {
+        lock (_lock)
+        {
+            if (!_matches.TryGetValue(connection, out MatchRoom? room) || room.Match.Id != matchId)
+            {
+                return ActionOutcome.NoMatch;
+            }
+
+            PlayerColor color = room.ColorOf(connection);
+            ActionVerdict verdict = type switch
+            {
+                MessageTypes.Resign => room.Match.Resign(color),
+                MessageTypes.DrawOffer => room.Match.OfferDraw(color),
+                MessageTypes.DrawAccept => room.Match.AcceptDraw(color),
+                MessageTypes.DrawDecline => room.Match.DeclineDraw(color),
+                _ => throw new ArgumentException("Not a match action: " + type, nameof(type))
+            };
+
+            switch (verdict)
+            {
+                case ActionVerdict.GameEnded:
+                    Finish(room);
+                    return ActionOutcome.Done;
+
+                case ActionVerdict.TimeUp:
+                    Finish(room);
+                    return ActionOutcome.NoMatch;
+
+                case ActionVerdict.DrawOffered:
+                    string by = color == PlayerColor.White ? MatchColors.White : MatchColors.Black;
+                    Tell(room, connection, requestId, MessageTypes.DrawOffered,
+                        new DrawOfferedPayload { MatchId = matchId, By = by });
+                    return ActionOutcome.Done;
+
+                case ActionVerdict.DrawDeclined:
+                    Tell(room, connection, requestId, MessageTypes.DrawDeclined,
+                        new DrawDeclinedPayload { MatchId = matchId });
+                    return ActionOutcome.Done;
+
+                case ActionVerdict.OfferNotAllowed:
+                    return ActionOutcome.OfferNotAllowed;
+
+                default:
+                    return ActionOutcome.NoOffer;
+            }
+        }
+    }
+
+    /// <summary>
     /// Called when the server starts to stop, before the connections are closed. From then on a
     /// connection that ends does not tell its opponent, because the opponent's connection is closing
     /// too and its client must see the lost connection, not "opponent disconnected".
@@ -247,6 +316,20 @@ public sealed class Matchmaker
             {
                 SendMatchEnded(room.OpponentOf(connection), null, room, MatchEndReasons.OpponentDisconnected);
             }
+        }
+    }
+
+    // Called with the lock held. Sends the same news to both players of a match that goes on.
+    private static void Tell(
+        MatchRoom room, ClientConnection sender, string? requestId, string type, object payload)
+    {
+        ClientConnection opponent = room.OpponentOf(sender);
+        Send(sender, type, requestId, payload);
+
+        // A failed send ends the match, and the opponent has then been told.
+        if (!room.Ended)
+        {
+            Send(opponent, type, null, payload);
         }
     }
 

@@ -57,6 +57,31 @@ namespace Chess.Protocol.Messages
         public string MatchId { get; set; }
     }
 
+    /// <summary>Payload of "resign", "draw_offer", "draw_accept" and "draw_decline".</summary>
+    public sealed class MatchActionPayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+    }
+
+    /// <summary>Payload of "draw_offered", sent to both players.</summary>
+    public sealed class DrawOfferedPayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+
+        /// <summary>The color that offered: one of <see cref="MatchColors"/>.</summary>
+        [JsonProperty("by", Required = Required.Always)]
+        public string By { get; set; }
+    }
+
+    /// <summary>Payload of "draw_declined", sent to both players.</summary>
+    public sealed class DrawDeclinedPayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+    }
+
     /// <summary>One applied move inside "match_state".</summary>
     public sealed class PlayedMovePayload
     {
@@ -90,6 +115,10 @@ namespace Chess.Protocol.Messages
         /// <summary>One of <see cref="MatchStatuses"/>.</summary>
         [JsonProperty("status", Required = Required.Always)]
         public string Status { get; set; }
+
+        /// <summary>The color whose draw offer is pending (one of <see cref="MatchColors"/>), or null.</summary>
+        [JsonProperty("drawOfferBy", NullValueHandling = NullValueHandling.Ignore)]
+        public string DrawOfferBy { get; set; }
 
         [JsonProperty("clocks", Required = Required.Always)]
         public ClocksPayload Clocks { get; set; }
@@ -183,5 +212,8 @@ namespace Chess.Protocol.Messages
 
         /// <summary>A player's time ran out, but the other player cannot checkmate: a draw.</summary>
         public const string TimeoutInsufficientMaterial = "timeout_insufficient_material";
+
+        public const string Resignation = "resignation";
+        public const string DrawAgreement = "draw_agreement";
     }
 }

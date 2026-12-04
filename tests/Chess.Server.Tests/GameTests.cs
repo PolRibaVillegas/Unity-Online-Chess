@@ -230,6 +230,105 @@ public class GameTests
         await game.Black.AssertAnswersPingAsync();
     }
 
+    [Theory]
+    [InlineData(true, GameResults.Black)]
+    [InlineData(false, GameResults.White)]
+    public async Task Resigning_EndsTheGameForBoth(bool white, string result)
+    {
+        await using Game game = await StartAsync();
+
+        await ActAsync(white ? game.White : game.Black, MessageTypes.Resign, game.MatchId);
+
+        await AssertGameOverAsync(game, result, GameOverReasons.Resignation);
+    }
+
+    [Fact]
+    public async Task AnAcceptedDrawOffer_EndsTheGame()
+    {
+        await using Game game = await StartAsync();
+        await ActAsync(game.White, MessageTypes.DrawOffer, game.MatchId, "offer");
+
+        MessageEnvelope mine = await game.White.ReceiveMessageAsync();
+        Assert.Equal(MessageTypes.DrawOffered, mine.Type);
+        Assert.Equal("offer", mine.Id);
+        DrawOfferedPayload theirs = await ReadAsync<DrawOfferedPayload>(game.Black, MessageTypes.DrawOffered);
+        Assert.Equal(MatchColors.White, theirs.By);
+
+        await game.Black.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.RequestState, "st", new RequestStatePayload { MatchId = game.MatchId }));
+        MatchStatePayload state = await ReadAsync<MatchStatePayload>(game.Black, MessageTypes.MatchState);
+        Assert.Equal(MatchColors.White, state.DrawOfferBy);
+
+        await ActAsync(game.Black, MessageTypes.DrawAccept, game.MatchId);
+
+        await AssertGameOverAsync(game, GameResults.Draw, GameOverReasons.DrawAgreement);
+    }
+
+    [Fact]
+    public async Task ADeclinedDrawOffer_IsToldToBothAndCannotBeRepeatedAtOnce()
+    {
+        await using Game game = await StartAsync();
+        await ActAsync(game.White, MessageTypes.DrawOffer, game.MatchId);
+        await ReadAsync<DrawOfferedPayload>(game.White, MessageTypes.DrawOffered);
+        await ReadAsync<DrawOfferedPayload>(game.Black, MessageTypes.DrawOffered);
+
+        await ActAsync(game.Black, MessageTypes.DrawDecline, game.MatchId);
+        await ReadAsync<DrawDeclinedPayload>(game.White, MessageTypes.DrawDeclined);
+        await ReadAsync<DrawDeclinedPayload>(game.Black, MessageTypes.DrawDeclined);
+
+        await ActAsync(game.White, MessageTypes.DrawOffer, game.MatchId, "again");
+        await AssertErrorAsync(game.White, "again", ErrorCodes.DrawOfferNotAllowed);
+        await game.Black.AssertAnswersPingAsync();
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    [Theory]
+    [InlineData(MessageTypes.DrawAccept)]
+    [InlineData(MessageTypes.DrawDecline)]
+    public async Task AnsweringWithoutAnOffer_IsAnError(string type)
+    {
+        await using Game game = await StartAsync();
+
+        await ActAsync(game.White, type, game.MatchId, "none");
+
+        await AssertErrorAsync(game.White, "none", ErrorCodes.NoDrawOffer);
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    [Theory]
+    [InlineData(MessageTypes.Resign)]
+    [InlineData(MessageTypes.DrawOffer)]
+    [InlineData(MessageTypes.DrawAccept)]
+    [InlineData(MessageTypes.DrawDecline)]
+    public async Task AMatchAction_NeedsThisMatch(string type)
+    {
+        await using Game game = await StartAsync();
+
+        await game.White.SendTextAsync(ProtocolCodec.Encode(type, "empty"));
+        await AssertErrorAsync(game.White, "empty", ErrorCodes.InvalidPayload);
+        await ActAsync(game.White, type, "some-other-match", "other");
+        await AssertErrorAsync(game.White, "other", ErrorCodes.NoMatch);
+
+        await game.Black.AssertAnswersPingAsync();
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    [Fact]
+    public async Task ResigningAfterTheTimeRanOut_EndsTheGameOnTime()
+    {
+        await using Game game = await StartAsync();
+        game.Time.AdvanceWithoutTimers(TimeSpan.FromSeconds(311));
+
+        // Black resigns, but white's time was already gone.
+        await ActAsync(game.Black, MessageTypes.Resign, game.MatchId, "late");
+
+        await AssertGameOverAsync(game, GameResults.Black, GameOverReasons.Timeout);
+        await AssertErrorAsync(game.Black, "late", ErrorCodes.NoMatch);
+    }
+
+    private static Task ActAsync(ClientWebSocket player, string type, string matchId, string id = "act") =>
+        player.SendTextAsync(ProtocolCodec.Encode(type, id, new MatchActionPayload { MatchId = matchId }));
+
     private static async Task AssertGameOverAsync(Game game, string result, string reason)
     {
         foreach (ClientWebSocket player in new[] { game.White, game.Black })

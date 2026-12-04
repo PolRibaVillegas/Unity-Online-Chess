@@ -13,6 +13,21 @@ public enum MoveVerdict
     TimeUp
 }
 
+/// <summary>What became of a resignation or a draw message.</summary>
+public enum ActionVerdict
+{
+    /// <summary>The game is over; see <see cref="Match.Result"/>.</summary>
+    GameEnded,
+
+    DrawOffered,
+    DrawDeclined,
+    OfferNotAllowed,
+    NoOffer,
+
+    /// <summary>The side to move had already run out of time, so the game is over on time.</summary>
+    TimeUp
+}
+
 /// <summary>
 /// One game decided by the server, with its clocks. It knows nothing about connections, and it is not thread-safe:
 /// the <see cref="Matchmaker"/> uses it only while holding its lock.
@@ -22,6 +37,9 @@ public sealed class Match
     public const int DefaultInitialSeconds = 5 * 60;
     public const int IncrementSeconds = 0;
     public const int FirstMoveGraceSeconds = 10;
+
+    /// <summary>Moves of their own a player makes after a draw offer before they can offer again.</summary>
+    public const int MovesBetweenDrawOffers = 5;
 
     private readonly IGameState _game;
     private readonly string _startFen;
@@ -33,6 +51,14 @@ public sealed class Match
 
     private long _turnStarted;
     private PlayerColor? _flagged;
+
+    // How the players ended the game (resignation or agreement), which the rules know nothing about.
+    private (string Result, string Reason)? _ending;
+
+    private PlayerColor? _drawOfferBy;
+
+    // Indexed by color: own moves still needed before the next draw offer.
+    private readonly int[] _movesUntilOffer = new int[2];
 
     /// <summary>Creates the match and starts the clock of the side to move.</summary>
     /// <param name="startFen">Null for a normal game.</param>
@@ -57,7 +83,7 @@ public sealed class Match
 
     public int InitialSeconds { get; }
 
-    private bool IsOver => _flagged != null || _game.IsOver;
+    private bool IsOver => _flagged != null || _ending != null || _game.IsOver;
 
     /// <summary>
     /// Ends the game if the side to move has no time left. Returns true if the game has ended on time,
@@ -72,7 +98,7 @@ public sealed class Match
             return true;
         }
 
-        if (_game.IsOver)
+        if (_ending != null || _game.IsOver)
         {
             return false;
         }
@@ -153,6 +179,11 @@ public sealed class Match
             return MoveVerdict.TimeUp;
         }
 
+        if (_ending != null)
+        {
+            return MoveVerdict.Illegal;
+        }
+
         if (color != _game.SideToMove)
         {
             return MoveVerdict.NotYourTurn;
@@ -193,7 +224,113 @@ public sealed class Match
             _time.GetElapsedTime(_turnStarted, now), _remaining[(int)mover], _grace[(int)mover]);
         _grace[(int)mover] = TimeSpan.Zero;
         _turnStarted = now;
+
+        // A move declines the other player's offer, and counts towards the mover's next one.
+        if (_drawOfferBy != null && _drawOfferBy != mover)
+        {
+            _drawOfferBy = null;
+        }
+
+        if (_movesUntilOffer[(int)mover] > 0)
+        {
+            _movesUntilOffer[(int)mover]--;
+        }
+
         return MoveVerdict.Applied;
+    }
+
+    // Resignation and the draw messages are accepted on either turn. They are meant for a match in
+    // progress: after the end they change nothing.
+
+    public ActionVerdict Resign(PlayerColor color)
+    {
+        long now = _time.GetTimestamp();
+        if (CheckFlag(now))
+        {
+            return ActionVerdict.TimeUp;
+        }
+
+        if (IsOver)
+        {
+            return ActionVerdict.NoOffer;
+        }
+
+        string winner = color == PlayerColor.White ? GameResults.Black : GameResults.White;
+        End(winner, GameOverReasons.Resignation, now);
+        return ActionVerdict.GameEnded;
+    }
+
+    /// <summary>Offers a draw, or accepts the opponent's pending offer.</summary>
+    public ActionVerdict OfferDraw(PlayerColor color)
+    {
+        long now = _time.GetTimestamp();
+        if (CheckFlag(now))
+        {
+            return ActionVerdict.TimeUp;
+        }
+
+        if (IsOver)
+        {
+            return ActionVerdict.OfferNotAllowed;
+        }
+
+        if (_drawOfferBy == color.Opponent())
+        {
+            End(GameResults.Draw, GameOverReasons.DrawAgreement, now);
+            return ActionVerdict.GameEnded;
+        }
+
+        if (_drawOfferBy == color || _movesUntilOffer[(int)color] > 0)
+        {
+            return ActionVerdict.OfferNotAllowed;
+        }
+
+        _drawOfferBy = color;
+        _movesUntilOffer[(int)color] = MovesBetweenDrawOffers;
+        return ActionVerdict.DrawOffered;
+    }
+
+    public ActionVerdict AcceptDraw(PlayerColor color)
+    {
+        long now = _time.GetTimestamp();
+        if (CheckFlag(now))
+        {
+            return ActionVerdict.TimeUp;
+        }
+
+        if (IsOver || _drawOfferBy != color.Opponent())
+        {
+            return ActionVerdict.NoOffer;
+        }
+
+        End(GameResults.Draw, GameOverReasons.DrawAgreement, now);
+        return ActionVerdict.GameEnded;
+    }
+
+    public ActionVerdict DeclineDraw(PlayerColor color)
+    {
+        if (CheckFlag(_time.GetTimestamp()))
+        {
+            return ActionVerdict.TimeUp;
+        }
+
+        if (IsOver || _drawOfferBy != color.Opponent())
+        {
+            return ActionVerdict.NoOffer;
+        }
+
+        _drawOfferBy = null;
+        return ActionVerdict.DrawDeclined;
+    }
+
+    // Stops the clocks where they are and records how the game ended.
+    private void End(string result, string reason, long now)
+    {
+        int side = (int)_game.SideToMove;
+        (_remaining[side], _grace[side]) = After(
+            _time.GetElapsedTime(_turnStarted, now), _remaining[side], _grace[side]);
+        _drawOfferBy = null;
+        _ending = (result, reason);
     }
 
     /// <summary>The newest move. Call it only after a move has been applied.</summary>
@@ -225,6 +362,12 @@ public sealed class Match
         Fen = _game.ToFen(),
         // A finished match is removed at once, so nobody is ever sent another status.
         Status = MatchStatuses.Ongoing,
+        DrawOfferBy = _drawOfferBy switch
+        {
+            PlayerColor.White => MatchColors.White,
+            PlayerColor.Black => MatchColors.Black,
+            _ => null
+        },
         Clocks = Clocks()
     };
 
@@ -234,6 +377,14 @@ public sealed class Match
         if (_flagged is PlayerColor flagged)
         {
             return TimeoutResult(flagged);
+        }
+
+        if (_ending is { } ending)
+        {
+            return new GameOverPayload
+            {
+                MatchId = Id, Result = ending.Result, Reason = ending.Reason, Clocks = Clocks()
+            };
         }
 
         if (!_game.IsOver)

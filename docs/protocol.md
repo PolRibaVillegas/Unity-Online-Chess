@@ -34,12 +34,15 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `match_ended` | Server to client | `matchId` and `reason`: `you_left`, `opponent_left` or `opponent_disconnected` |
 | `move` | Client to server | `matchId`, `from` and `to` (required), `promotion` (optional) |
 | `request_state` | Client to server | `matchId`, required |
-| `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen`, `status` (`ongoing`) and `clocks`, all required |
+| `resign`, `draw_offer`, `draw_accept`, `draw_decline` | Client to server | `matchId`, required |
+| `draw_offered` | Server to client | `matchId` and `by`: `white` or `black` |
+| `draw_declined` | Server to client | `matchId` |
+| `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen`, `status` (`ongoing`) and `clocks`, all required, plus `drawOfferBy` while an offer is pending |
 | `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion), `fen` and `clocks` |
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
 | `game_over` | Server to client | `matchId`, `result`, `reason` and `clocks`, see [Game](#game) |
 
-Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`.
+Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`.
 
 ## Matchmaking
 
@@ -84,8 +87,26 @@ When a move ends the game, both players get `move_applied` and then `game_over`,
 | `draw` | `stalemate`, `threefold_repetition`, `fifty_moves` or `insufficient_material` |
 | `white` or `black` (the winner) | `timeout` |
 | `draw` | `timeout_insufficient_material` |
+| `white` or `black` (the winner) | `resignation` |
+| `draw` | `draw_agreement` |
 
 The repetition and 50-move draws are applied by the server; no player has to claim them.
+
+### Resignation and draw offers
+
+These messages are accepted from either player, on either turn.
+
+- `resign` loses the game, even if the opponent could not checkmate. Both players get `game_over`.
+- `draw_offer` offers a draw. Both players get `draw_offered`; only the sender's copies the `id`. One offer is pending at a time.
+- `draw_accept` accepts the opponent's offer: both get `game_over`. A `draw_offer` while the opponent's offer is pending does the same.
+- `draw_decline` refuses it: both get `draw_declined`; only the sender's copies the `id`.
+- A move by the player who received an offer cancels it, with no message beyond `move_applied`. A move by the player who offered keeps it pending.
+- After an offer, a player must make 5 more moves of their own before offering again. Until then, and while their own offer is pending, `draw_offer` gets `draw_offer_not_allowed`.
+- `draw_accept` or `draw_decline` without an offer from the opponent gets `no_draw_offer`.
+- If the time has already run out, the game ends on time instead: both get `game_over`, and the sender then gets `no_match`.
+- A message without a readable `matchId` gets `invalid_payload`, and one for a match the sender is not in gets `no_match`.
+
+`game_over` never copies a request `id`, also when it answers `resign` or an accepted draw.
 
 ### Clocks
 

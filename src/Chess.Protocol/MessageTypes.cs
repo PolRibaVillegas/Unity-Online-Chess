@@ -12,6 +12,10 @@ namespace Chess.Protocol
         public const string MatchLeave = "match_leave";
         public const string Move = "move";
         public const string RequestState = "request_state";
+        public const string Resign = "resign";
+        public const string DrawOffer = "draw_offer";
+        public const string DrawAccept = "draw_accept";
+        public const string DrawDecline = "draw_decline";
 
         // Server to client.
         public const string AuthOk = "auth_ok";
@@ -25,6 +29,8 @@ namespace Chess.Protocol
         public const string MoveApplied = "move_applied";
         public const string MoveRejected = "move_rejected";
         public const string GameOver = "game_over";
+        public const string DrawOffered = "draw_offered";
+        public const string DrawDeclined = "draw_declined";
         public const string Error = "error";
     }
 }

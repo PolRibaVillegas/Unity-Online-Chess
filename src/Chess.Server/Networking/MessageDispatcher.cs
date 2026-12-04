@@ -123,8 +123,41 @@ public sealed class MessageDispatcher
 
                 break;
 
+            case MessageTypes.Resign:
+            case MessageTypes.DrawOffer:
+            case MessageTypes.DrawAccept:
+            case MessageTypes.DrawDecline:
+                HandleMatchAction(connection, envelope);
+                break;
+
             default:
                 SendError(connection, envelope.Id, ErrorCodes.UnknownType, "The server does not handle this type.");
+                break;
+        }
+    }
+
+    private void HandleMatchAction(ClientConnection connection, MessageEnvelope envelope)
+    {
+        if (!ProtocolCodec.TryReadPayload(envelope, out MatchActionPayload action))
+        {
+            SendError(connection, envelope.Id,
+                ErrorCodes.InvalidPayload, envelope.Type + " needs a \"matchId\" string.");
+            return;
+        }
+
+        switch (_matchmaker.Act(connection, envelope.Id, envelope.Type, action.MatchId))
+        {
+            case ActionOutcome.NoMatch:
+                SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in that match.");
+                break;
+
+            case ActionOutcome.OfferNotAllowed:
+                SendError(connection, envelope.Id,
+                    ErrorCodes.DrawOfferNotAllowed, "You cannot offer a draw again yet.");
+                break;
+
+            case ActionOutcome.NoOffer:
+                SendError(connection, envelope.Id, ErrorCodes.NoDrawOffer, "There is no draw offer to answer.");
                 break;
         }
     }
