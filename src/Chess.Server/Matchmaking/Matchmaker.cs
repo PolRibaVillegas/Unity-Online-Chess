@@ -27,24 +27,33 @@ public sealed class Matchmaker
     private readonly MatchmakingQueue _queue;
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
+    private readonly TimeProvider _time;
     private readonly ILogger<Matchmaker> _logger;
     private bool _stopping;
 
     public Matchmaker(
-        MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, ILogger<Matchmaker> logger)
+        MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, TimeProvider time,
+        ILogger<Matchmaker> logger)
     {
+        _time = time;
         _queue = queue;
         _random = random;
         _settings = settings;
         _logger = logger;
 
-        if (settings.IgnoredStartFen)
+        foreach (string key in settings.IgnoredKeys)
         {
-            logger.LogWarning("{Key} is ignored outside Development.", MatchSettings.StartFenKey);
+            logger.LogWarning("{Key} is ignored outside Development.", key);
         }
-        else if (settings.StartFen != null)
+
+        if (settings.StartFen != null)
         {
             logger.LogWarning("Every match starts from the test position {Fen}.", settings.StartFen);
+        }
+
+        if (settings.InitialSeconds != Match.DefaultInitialSeconds)
+        {
+            logger.LogWarning("Every match uses the test time of {Seconds} seconds.", settings.InitialSeconds);
         }
     }
 
@@ -68,7 +77,7 @@ public sealed class Matchmaker
     {
         lock (_lock)
         {
-            if (_matches.ContainsKey(connection))
+            if (_matches.TryGetValue(connection, out MatchRoom? room) && !EndIfTimeIsUp(room))
             {
                 return JoinOutcome.AlreadyInMatch;
             }
@@ -105,7 +114,8 @@ public sealed class Matchmaker
     {
         lock (_lock)
         {
-            if (!_matches.TryGetValue(connection, out MatchRoom? room))
+            // A game already lost on time cannot be left: it ends with its result instead.
+            if (!_matches.TryGetValue(connection, out MatchRoom? room) || EndIfTimeIsUp(room))
             {
                 return false;
             }
@@ -120,6 +130,7 @@ public sealed class Matchmaker
     /// <summary>
     /// Plays a move. An applied move goes to both players, followed by "game_over" if it ends the game.
     /// A refused one is answered with "move_rejected" and "match_state", and the opponent sees nothing.
+    /// A move that arrives after the time has run out is not applied: both get "game_over" only.
     /// Returns false, and sends nothing, if the player is not in the match the message names.
     /// </summary>
     public bool Move(ClientConnection connection, string? requestId, MovePayload move)
@@ -132,6 +143,12 @@ public sealed class Matchmaker
             }
 
             MoveVerdict verdict = room.Match.TryMove(room.ColorOf(connection), move.From, move.To, move.Promotion);
+            if (verdict == MoveVerdict.TimeUp)
+            {
+                Finish(room);
+                return true;
+            }
+
             if (verdict != MoveVerdict.Applied)
             {
                 Reject(room, connection, requestId, verdict);
@@ -147,8 +164,11 @@ public sealed class Matchmaker
             if (over != null)
             {
                 End(room);
-                _logger.LogInformation(
-                    "Match {MatchId} result: {Result} ({Reason}).", over.MatchId, over.Result, over.Reason);
+                LogResult(over);
+            }
+            else
+            {
+                ScheduleFlag(room);
             }
 
             Send(connection, MessageTypes.MoveApplied, requestId, applied);
@@ -171,13 +191,14 @@ public sealed class Matchmaker
     }
 
     /// <summary>
-    /// Answers "request_state". Returns false, and sends nothing, if the player is not in that match.
+    /// Answers "request_state". Returns false if the player is not in that match. If its time has run
+    /// out, both players get "game_over" and the answer is false too.
     /// </summary>
     public bool SendState(ClientConnection connection, string? requestId, string matchId)
     {
         lock (_lock)
         {
-            if (!_matches.TryGetValue(connection, out MatchRoom? room) || room.Match.Id != matchId)
+            if (!_matches.TryGetValue(connection, out MatchRoom? room) || room.Match.Id != matchId || EndIfTimeIsUp(room))
             {
                 return false;
             }
@@ -215,11 +236,79 @@ public sealed class Matchmaker
                 return;
             }
 
+            // Time that ran out before the connection ended decides the game.
+            if (!_stopping && EndIfTimeIsUp(room))
+            {
+                return;
+            }
+
             End(room);
             if (!_stopping)
             {
                 SendMatchEnded(room.OpponentOf(connection), null, room, MatchEndReasons.OpponentDisconnected);
             }
+        }
+    }
+
+    // Called with the lock held. True if the match ended because its time ran out.
+    private bool EndIfTimeIsUp(MatchRoom room)
+    {
+        if (!room.Match.CheckFlag())
+        {
+            return false;
+        }
+
+        Finish(room);
+        return true;
+    }
+
+    // Called with the lock held, for a match that has a result but no last move to report.
+    private void Finish(MatchRoom room)
+    {
+        GameOverPayload over = room.Match.Result()!;
+        End(room);
+        LogResult(over);
+        Send(room.White, MessageTypes.GameOver, null, over);
+        Send(room.Black, MessageTypes.GameOver, null, over);
+    }
+
+    private void LogResult(GameOverPayload over) =>
+        _logger.LogInformation(
+            "Match {MatchId} result: {Result} ({Reason}).", over.MatchId, over.Result, over.Reason);
+
+    // Called with the lock held.
+    private void ScheduleFlag(MatchRoom room)
+    {
+        if (room.Match.TimeUntilFlag() is TimeSpan left)
+        {
+            // Whole milliseconds, rounded up: a timer drops fractions and would fire too early.
+            var due = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(left.TotalMilliseconds)));
+            room.FlagTimer?.Change(due, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void OnFlagTimer(MatchRoom room)
+    {
+        try
+        {
+            lock (_lock)
+            {
+                // The timer can fire just after the match ended, or after a move restarted it.
+                if (_stopping || room.Ended)
+                {
+                    return;
+                }
+
+                if (!EndIfTimeIsUp(room))
+                {
+                    ScheduleFlag(room);
+                }
+            }
+        }
+        // An exception on a timer thread would stop the whole server.
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Match {MatchId}: the flag timer failed.", room.Match.Id);
         }
     }
 
@@ -248,7 +337,7 @@ public sealed class Matchmaker
         {
             bool firstIsWhite = _random.FirstPlayerIsWhite();
             var room = new MatchRoom(
-                new Match(Guid.NewGuid().ToString("N"), _settings.StartFen),
+                new Match(Guid.NewGuid().ToString("N"), _settings.StartFen, _time, _settings.InitialSeconds),
                 firstIsWhite ? first! : second!,
                 firstIsWhite ? second! : first!);
 
@@ -257,6 +346,10 @@ public sealed class Matchmaker
             _logger.LogInformation(
                 "Match {MatchId} started: {White} (white) against {Black} (black). Matches: {Count}",
                 room.Match.Id, room.White.User?.Username, room.Black.User?.Username, _matches.Count / 2);
+
+            room.FlagTimer = _time.CreateTimer(
+                _ => OnFlagTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            ScheduleFlag(room);
 
             // A send that fails can end the match, through ConnectionEnded, before the next one is sent.
             SendMatchFound(room, room.White);
@@ -282,6 +375,7 @@ public sealed class Matchmaker
     private void End(MatchRoom room)
     {
         room.Ended = true;
+        room.FlagTimer?.Dispose();
         _matches.Remove(room.White);
         _matches.Remove(room.Black);
         _logger.LogInformation("Match {MatchId} ended. Matches: {Count}", room.Match.Id, _matches.Count / 2);
@@ -305,8 +399,9 @@ public sealed class Matchmaker
             OpponentElo = opponent.User.Elo,
             TimeControl = new TimeControlPayload
             {
-                InitialSeconds = Match.InitialSeconds,
-                IncrementSeconds = Match.IncrementSeconds
+                InitialSeconds = room.Match.InitialSeconds,
+                IncrementSeconds = Match.IncrementSeconds,
+                FirstMoveGraceSeconds = Match.FirstMoveGraceSeconds
             }
         };
 

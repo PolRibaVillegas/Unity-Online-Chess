@@ -2,7 +2,7 @@ using Newtonsoft.Json;
 
 namespace Chess.Protocol.Messages
 {
-    /// <summary>The time rules of a match. The first-move grace period is added in Phase 6.</summary>
+    /// <summary>The time rules of a match.</summary>
     public sealed class TimeControlPayload
     {
         [JsonProperty("initialSeconds", Required = Required.Always)]
@@ -10,6 +10,10 @@ namespace Chess.Protocol.Messages
 
         [JsonProperty("incrementSeconds", Required = Required.Always)]
         public int IncrementSeconds { get; set; }
+
+        /// <summary>Free time on each player's first move, before their clock goes down.</summary>
+        [JsonProperty("firstMoveGraceSeconds", Required = Required.Always)]
+        public int FirstMoveGraceSeconds { get; set; }
     }
 
     /// <summary>

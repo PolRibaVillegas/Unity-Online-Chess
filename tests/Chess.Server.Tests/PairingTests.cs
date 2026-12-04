@@ -48,6 +48,7 @@ public class PairingTests
         Assert.Equal(1200, forFirst.OpponentElo);
         Assert.Equal(300, forFirst.TimeControl.InitialSeconds);
         Assert.Equal(0, forFirst.TimeControl.IncrementSeconds);
+        Assert.Equal(10, forFirst.TimeControl.FirstMoveGraceSeconds);
         Assert.Equal(0, server.Queue.Count);
         Assert.Equal(1, server.Matchmaker.ActiveMatchCount);
     }

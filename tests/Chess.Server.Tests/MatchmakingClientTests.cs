@@ -54,7 +54,7 @@ public class MatchmakingClientTests
                 Color = color,
                 OpponentName = "Opponent",
                 OpponentElo = 1337,
-                TimeControl = new TimeControlPayload { InitialSeconds = 300, IncrementSeconds = 0 }
+                TimeControl = new TimeControlPayload { InitialSeconds = 300, IncrementSeconds = 0, FirstMoveGraceSeconds = 10 }
             });
 
         public void MatchEnded(string reason, string matchId = "m1", string? id = null) =>

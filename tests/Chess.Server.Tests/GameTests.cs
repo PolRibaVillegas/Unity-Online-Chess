@@ -15,7 +15,8 @@ public class GameTests
     }
 
     private sealed record Game(
-        RunningServer Server, ClientWebSocket White, ClientWebSocket Black, string MatchId, MatchStatePayload Start)
+        RunningServer Server, ClientWebSocket White, ClientWebSocket Black, string MatchId, MatchStatePayload Start,
+        FakeTime Time)
         : IAsyncDisposable
     {
         public async ValueTask DisposeAsync()
@@ -172,10 +173,83 @@ public class GameTests
         Assert.True((await ReadAsync<QueueStatusPayload>(game.White, MessageTypes.QueueStatus)).Searching);
     }
 
+    [Fact]
+    public async Task TheClocks_TravelWithTheStateAndEachMove()
+    {
+        await using Game game = await StartAsync();
+        Assert.Equal(300_000, game.Start.Clocks.White.MsLeft);
+        Assert.Equal(10_000, game.Start.Clocks.White.GraceMsLeft);
+        game.Time.Advance(TimeSpan.FromSeconds(13));
+
+        await MoveAsync(game.White, game.MatchId, "e2", "e4");
+
+        MoveAppliedPayload applied = await ReadAsync<MoveAppliedPayload>(game.Black, MessageTypes.MoveApplied);
+        Assert.Equal(297_000, applied.Clocks.White.MsLeft);
+        Assert.Equal(0, applied.Clocks.White.GraceMsLeft);
+        Assert.Equal(300_000, applied.Clocks.Black.MsLeft);
+        Assert.Equal(10_000, applied.Clocks.Black.GraceMsLeft);
+    }
+
+    [Fact]
+    public async Task TheFlagTimer_EndsTheGameOfTheSideToMove()
+    {
+        await using Game game = await StartAsync();
+        game.Time.Advance(TimeSpan.FromSeconds(100));
+        await PlayAsync(game, game.White, "e2", "e4");
+
+        // White's timer would have fired by now; only black's time counts.
+        game.Time.Advance(TimeSpan.FromSeconds(309));
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+        game.Time.Advance(TimeSpan.FromSeconds(1));
+
+        await AssertGameOverAsync(game, GameResults.White, GameOverReasons.Timeout);
+    }
+
+    [Theory]
+    [InlineData(MessageTypes.Move)]
+    [InlineData(MessageTypes.RequestState)]
+    [InlineData(MessageTypes.MatchLeave)]
+    public async Task ARequestAfterTheTimeRanOut_EndsTheGameOnTime(string type)
+    {
+        await using Game game = await StartAsync();
+        // The timer has not fired yet.
+        game.Time.AdvanceWithoutTimers(TimeSpan.FromSeconds(311));
+
+        object payload = type == MessageTypes.Move
+            ? new MovePayload { MatchId = game.MatchId, From = "e2", To = "e4" }
+            : new RequestStatePayload { MatchId = game.MatchId };
+        await game.White.SendTextAsync(ProtocolCodec.Encode(type, "late", payload));
+
+        await AssertGameOverAsync(game, GameResults.Black, GameOverReasons.Timeout);
+        if (type != MessageTypes.Move)
+        {
+            await AssertErrorAsync(game.White, "late", ErrorCodes.NoMatch);
+        }
+
+        await game.White.AssertAnswersPingAsync();
+        await game.Black.AssertAnswersPingAsync();
+    }
+
+    private static async Task AssertGameOverAsync(Game game, string result, string reason)
+    {
+        foreach (ClientWebSocket player in new[] { game.White, game.Black })
+        {
+            GameOverPayload over = await ReadAsync<GameOverPayload>(player, MessageTypes.GameOver);
+            Assert.Equal(result, over.Result);
+            Assert.Equal(reason, over.Reason);
+        }
+
+        Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
     private static async Task<Game> StartAsync()
     {
-        RunningServer server = await RunningServer.StartAsync(
-            configureServices: services => services.AddSingleton<IMatchRandom>(new FirstIsWhite()));
+        var time = new FakeTime();
+        RunningServer server = await RunningServer.StartAsync(configureServices: services =>
+        {
+            services.AddSingleton<IMatchRandom>(new FirstIsWhite());
+            services.AddSingleton<TimeProvider>(time);
+        });
         ClientWebSocket white = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("White"));
         ClientWebSocket black = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("Black"));
 
@@ -189,7 +263,7 @@ public class GameTests
         MatchStatePayload start = await ReadAsync<MatchStatePayload>(white, MessageTypes.MatchState);
         await ReadAsync<MatchStatePayload>(black, MessageTypes.MatchState);
 
-        return new Game(server, white, black, found.MatchId, start);
+        return new Game(server, white, black, found.MatchId, start, time);
     }
 
     private static Task MoveAsync(

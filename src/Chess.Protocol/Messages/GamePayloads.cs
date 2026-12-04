@@ -3,6 +3,33 @@ using Newtonsoft.Json;
 
 namespace Chess.Protocol.Messages
 {
+    /// <summary>One player's time when the message was sent.</summary>
+    public sealed class PlayerClockPayload
+    {
+        /// <summary>Main time left, in milliseconds.</summary>
+        [JsonProperty("msLeft", Required = Required.Always)]
+        public long MsLeft { get; set; }
+
+        /// <summary>
+        /// First-move grace not yet used, in milliseconds; 0 once the player has moved.
+        /// It goes down, before the main time, only while it is that player's turn.
+        /// </summary>
+        [JsonProperty("graceMsLeft", Required = Required.Always)]
+        public long GraceMsLeft { get; set; }
+    }
+
+    /// <summary>
+    /// Both clocks. While the game goes on, the clock of the side to move in the position is running.
+    /// </summary>
+    public sealed class ClocksPayload
+    {
+        [JsonProperty("white", Required = Required.Always)]
+        public PlayerClockPayload White { get; set; }
+
+        [JsonProperty("black", Required = Required.Always)]
+        public PlayerClockPayload Black { get; set; }
+    }
+
     /// <summary>
     /// Payload of "move": what the player wants to play. Squares are names such as "e2",
     /// and the promotion is a piece id such as "queen".
@@ -63,6 +90,9 @@ namespace Chess.Protocol.Messages
         /// <summary>One of <see cref="MatchStatuses"/>.</summary>
         [JsonProperty("status", Required = Required.Always)]
         public string Status { get; set; }
+
+        [JsonProperty("clocks", Required = Required.Always)]
+        public ClocksPayload Clocks { get; set; }
     }
 
     public static class MatchStatuses
@@ -93,6 +123,9 @@ namespace Chess.Protocol.Messages
         /// <summary>The position after the move.</summary>
         [JsonProperty("fen", Required = Required.Always)]
         public string Fen { get; set; }
+
+        [JsonProperty("clocks", Required = Required.Always)]
+        public ClocksPayload Clocks { get; set; }
     }
 
     /// <summary>Payload of "move_rejected", sent only to the player who sent the move.</summary>
@@ -125,6 +158,9 @@ namespace Chess.Protocol.Messages
         /// <summary>One of <see cref="GameOverReasons"/>.</summary>
         [JsonProperty("reason", Required = Required.Always)]
         public string Reason { get; set; }
+
+        [JsonProperty("clocks", Required = Required.Always)]
+        public ClocksPayload Clocks { get; set; }
     }
 
     public static class GameResults
@@ -141,5 +177,11 @@ namespace Chess.Protocol.Messages
         public const string ThreefoldRepetition = "threefold_repetition";
         public const string FiftyMoves = "fifty_moves";
         public const string InsufficientMaterial = "insufficient_material";
+
+        /// <summary>A player's time ran out and the other player wins.</summary>
+        public const string Timeout = "timeout";
+
+        /// <summary>A player's time ran out, but the other player cannot checkmate: a draw.</summary>
+        public const string TimeoutInsufficientMaterial = "timeout_insufficient_material";
     }
 }

@@ -7,30 +7,137 @@ public enum MoveVerdict
 {
     Applied,
     NotYourTurn,
-    Illegal
+    Illegal,
+
+    /// <summary>The side to move has run out of time, so the game is over. Nothing was applied.</summary>
+    TimeUp
 }
 
 /// <summary>
-/// One game decided by the server. It knows nothing about connections, and it is not thread-safe:
+/// One game decided by the server, with its clocks. It knows nothing about connections, and it is not thread-safe:
 /// the <see cref="Matchmaker"/> uses it only while holding its lock.
 /// </summary>
 public sealed class Match
 {
-    public const int InitialSeconds = 5 * 60;
+    public const int DefaultInitialSeconds = 5 * 60;
     public const int IncrementSeconds = 0;
+    public const int FirstMoveGraceSeconds = 10;
 
     private readonly IGameState _game;
     private readonly string _startFen;
+    private readonly TimeProvider _time;
 
+    // Indexed by color: what was left when the current turn started.
+    private readonly TimeSpan[] _remaining;
+    private readonly TimeSpan[] _grace;
+
+    private long _turnStarted;
+    private PlayerColor? _flagged;
+
+    /// <summary>Creates the match and starts the clock of the side to move.</summary>
     /// <param name="startFen">Null for a normal game.</param>
-    public Match(string id, string? startFen = null)
+    /// <param name="time">Measures the clocks. Null for the system's.</param>
+    public Match(
+        string id, string? startFen = null, TimeProvider? time = null, int initialSeconds = DefaultInitialSeconds)
     {
         Id = id;
         _game = startFen == null ? GameState.NewGame() : GameState.FromFen(startFen);
         _startFen = _game.ToFen();
+        _time = time ?? TimeProvider.System;
+        InitialSeconds = initialSeconds;
+
+        TimeSpan initial = TimeSpan.FromSeconds(initialSeconds);
+        TimeSpan grace = TimeSpan.FromSeconds(FirstMoveGraceSeconds);
+        _remaining = new[] { initial, initial };
+        _grace = new[] { grace, grace };
+        _turnStarted = _time.GetTimestamp();
     }
 
     public string Id { get; }
+
+    public int InitialSeconds { get; }
+
+    private bool IsOver => _flagged != null || _game.IsOver;
+
+    /// <summary>
+    /// Ends the game if the side to move has no time left. Returns true if the game has ended on time,
+    /// now or earlier.
+    /// </summary>
+    public bool CheckFlag() => CheckFlag(_time.GetTimestamp());
+
+    private bool CheckFlag(long now)
+    {
+        if (_flagged != null)
+        {
+            return true;
+        }
+
+        if (_game.IsOver)
+        {
+            return false;
+        }
+
+        PlayerColor side = _game.SideToMove;
+        if (_time.GetElapsedTime(_turnStarted, now) < _grace[(int)side] + _remaining[(int)side])
+        {
+            return false;
+        }
+
+        _flagged = side;
+        _remaining[(int)side] = TimeSpan.Zero;
+        _grace[(int)side] = TimeSpan.Zero;
+        return true;
+    }
+
+    /// <summary>How long until the side to move runs out of time, or null if the game is over.</summary>
+    public TimeSpan? TimeUntilFlag()
+    {
+        if (IsOver)
+        {
+            return null;
+        }
+
+        int side = (int)_game.SideToMove;
+        TimeSpan left = _grace[side] + _remaining[side] - _time.GetElapsedTime(_turnStarted);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    public ClocksPayload Clocks()
+    {
+        long now = _time.GetTimestamp();
+        return new ClocksPayload
+        {
+            White = ClockOf(PlayerColor.White, now),
+            Black = ClockOf(PlayerColor.Black, now)
+        };
+    }
+
+    private PlayerClockPayload ClockOf(PlayerColor color, long now)
+    {
+        TimeSpan remaining = _remaining[(int)color];
+        TimeSpan grace = _grace[(int)color];
+        if (!IsOver && color == _game.SideToMove)
+        {
+            (remaining, grace) = After(_time.GetElapsedTime(_turnStarted, now), remaining, grace);
+        }
+
+        return new PlayerClockPayload { MsLeft = Milliseconds(remaining), GraceMsLeft = Milliseconds(grace) };
+    }
+
+    // The grace is used up first, then the main time.
+    private static (TimeSpan Remaining, TimeSpan Grace) After(TimeSpan elapsed, TimeSpan remaining, TimeSpan grace)
+    {
+        if (elapsed <= grace)
+        {
+            return (remaining, grace - elapsed);
+        }
+
+        TimeSpan left = remaining - (elapsed - grace);
+        return (left > TimeSpan.Zero ? left : TimeSpan.Zero, TimeSpan.Zero);
+    }
+
+    // Rounded up, so that 0 means no time at all.
+    private static long Milliseconds(TimeSpan time) => (long)Math.Ceiling(time.TotalMilliseconds);
 
     /// <summary>
     /// Applies the move if it is that color's turn and the move is legal; otherwise nothing changes.
@@ -39,6 +146,13 @@ public sealed class Match
     /// <param name="promotion">A piece id, or null for none (a promotion then becomes the default piece).</param>
     public MoveVerdict TryMove(PlayerColor color, string? from, string? to, string? promotion)
     {
+        // One reading of the time, for both the flag check and what the move costs.
+        long now = _time.GetTimestamp();
+        if (CheckFlag(now))
+        {
+            return MoveVerdict.TimeUp;
+        }
+
         if (color != _game.SideToMove)
         {
             return MoveVerdict.NotYourTurn;
@@ -51,7 +165,7 @@ public sealed class Match
 
         if (promotion == null)
         {
-            return _game.TryApply(new Move(origin, target)) ? MoveVerdict.Applied : MoveVerdict.Illegal;
+            return Apply(new Move(origin, target), now);
         }
 
         // A named piece must be one of the legal promotions between these squares.
@@ -59,11 +173,27 @@ public sealed class Match
         {
             if (legal.From == origin && legal.To == target && legal.Promotion?.Id == promotion)
             {
-                return _game.TryApply(legal) ? MoveVerdict.Applied : MoveVerdict.Illegal;
+                return Apply(legal, now);
             }
         }
 
         return MoveVerdict.Illegal;
+    }
+
+    private MoveVerdict Apply(Move move, long now)
+    {
+        PlayerColor mover = _game.SideToMove;
+        if (!_game.TryApply(move))
+        {
+            return MoveVerdict.Illegal;
+        }
+
+        // The mover pays for the turn, and their first-move grace is gone.
+        (_remaining[(int)mover], _) = After(
+            _time.GetElapsedTime(_turnStarted, now), _remaining[(int)mover], _grace[(int)mover]);
+        _grace[(int)mover] = TimeSpan.Zero;
+        _turnStarted = now;
+        return MoveVerdict.Applied;
     }
 
     /// <summary>The newest move. Call it only after a move has been applied.</summary>
@@ -77,7 +207,8 @@ public sealed class Match
             From = record.Move.From.ToString(),
             To = record.Move.To.ToString(),
             Promotion = record.Move.Promotion?.Id,
-            Fen = record.FenAfter
+            Fen = record.FenAfter,
+            Clocks = Clocks()
         };
     }
 
@@ -93,12 +224,18 @@ public sealed class Match
         }).ToList(),
         Fen = _game.ToFen(),
         // A finished match is removed at once, so nobody is ever sent another status.
-        Status = MatchStatuses.Ongoing
+        Status = MatchStatuses.Ongoing,
+        Clocks = Clocks()
     };
 
     /// <summary>How the game ended, or null while it goes on.</summary>
     public GameOverPayload? Result()
     {
+        if (_flagged is PlayerColor flagged)
+        {
+            return TimeoutResult(flagged);
+        }
+
         if (!_game.IsOver)
         {
             return null;
@@ -120,6 +257,21 @@ public sealed class Match
             _ => GameResults.Draw
         };
 
-        return new GameOverPayload { MatchId = Id, Result = result, Reason = reason };
+        return new GameOverPayload { MatchId = Id, Result = result, Reason = reason, Clocks = Clocks() };
+    }
+
+    private GameOverPayload TimeoutResult(PlayerColor flagged)
+    {
+        PlayerColor opponent = flagged == PlayerColor.White ? PlayerColor.Black : PlayerColor.White;
+        bool canWin = _game.CanPossiblyCheckmate(opponent);
+        string winner = opponent == PlayerColor.White ? GameResults.White : GameResults.Black;
+
+        return new GameOverPayload
+        {
+            MatchId = Id,
+            Result = canWin ? winner : GameResults.Draw,
+            Reason = canWin ? GameOverReasons.Timeout : GameOverReasons.TimeoutInsufficientMaterial,
+            Clocks = Clocks()
+        };
     }
 }

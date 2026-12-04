@@ -30,14 +30,14 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `queue_leave` | Client to server | none |
 | `queue_status` | Server to client | `searching` (boolean, required) |
 | `match_leave` | Client to server | none |
-| `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`), all required |
+| `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`, `firstMoveGraceSeconds`), all required |
 | `match_ended` | Server to client | `matchId` and `reason`: `you_left`, `opponent_left` or `opponent_disconnected` |
 | `move` | Client to server | `matchId`, `from` and `to` (required), `promotion` (optional) |
 | `request_state` | Client to server | `matchId`, required |
-| `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen` and `status` (`ongoing`), all required |
-| `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion) and `fen` |
+| `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen`, `status` (`ongoing`) and `clocks`, all required |
+| `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion), `fen` and `clocks` |
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
-| `game_over` | Server to client | `matchId`, `result` and `reason`, see [Game](#game) |
+| `game_over` | Server to client | `matchId`, `result`, `reason` and `clocks`, see [Game](#game) |
 
 Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`.
 
@@ -56,10 +56,10 @@ Both queue messages need an authenticated connection, and both are answered with
 A match is only held in the server's memory.
 
 - When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
-- The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment; the server does not run clocks yet. After `match_found`, both players get `match_state`, with no `id`.
+- The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment and 10 seconds of first-move grace. The clocks start at this moment. After `match_found`, both players get `match_state`, with no `id`.
 - A player in a match cannot join the queue: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
 - `match_leave` ends the match. The sender gets `match_ended` with `you_left`, copying the request's `id`. The opponent gets `match_ended` with `opponent_left`, with no `id`. Without a match, `match_leave` gets an `error` with `no_match`.
-- If a player's connection starts closing (closed, silent for 15 seconds, replaced, logged out, shutdown), the opponent gets `match_ended` with `opponent_disconnected`. The match is not kept for a reconnect.
+- If a player's connection starts closing (closed, silent for 15 seconds, replaced, logged out, shutdown), the opponent gets `match_ended` with `opponent_disconnected`, unless the time had already run out (see [Clocks](#clocks)). The match is not kept for a reconnect.
 - After `match_ended` both players can join the queue again.
 - A player whose connection broke but is not yet dropped can still be paired. Their opponent then gets `opponent_disconnected` within about 15 seconds.
 - In the rare case that sending `match_found` to one player fails right away because that connection is overloaded, the other player can get `match_ended` with `opponent_disconnected` for a `matchId` they never received. A client ignores a `match_ended` for a match it does not know.
@@ -76,14 +76,36 @@ The server holds the position and decides every move. Squares are lowercase name
 - `request_state` is answered with `match_state`, which copies the `id`.
 - `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history.
 
-When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. The match is removed at once, with no `match_ended`, and both players can join the queue again.
+When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. When the time runs out, they get `game_over` alone. The match is removed at once, with no `match_ended`, and both players can join the queue again.
 
 | `result` | `reason` |
 |---|---|
 | `white` or `black` (the winner) | `checkmate` |
 | `draw` | `stalemate`, `threefold_repetition`, `fifty_moves` or `insufficient_material` |
+| `white` or `black` (the winner) | `timeout` |
+| `draw` | `timeout_insufficient_material` |
 
 The repetition and 50-move draws are applied by the server; no player has to claim them.
+
+### Clocks
+
+Only the server measures time. `clocks` holds `white` and `black`, each with `msLeft` (main time) and `graceMsLeft`, in whole milliseconds at the moment the message was made. While the game goes on, the clock of the side to move in the position is running; the other one is stopped. Network delay is not compensated.
+
+- White's clock starts at pairing, and the other player's clock starts with each move.
+- Each player has 10 seconds of grace on their first move. It is used up before the main time, and what is left of it is lost with that move. `graceMsLeft` is 10000 for a player whose first turn has not started, and 0 after their first move.
+- A player loses on `timeout` when their time reaches 0. If the opponent cannot possibly checkmate, it is a draw with `timeout_insufficient_material`.
+- A move that arrives after the time has run out is not applied. There is no `move_rejected`: both players get `game_over`.
+- A `request_state` for that match, or a `match_leave`, that finds the time run out ends the game first: both get `game_over`, and the sender then gets an `error` with `no_match`. A `queue_join` also ends it first, and then queues the sender.
+- A connection that closes after the time has run out does not count as a disconnection: the opponent gets `game_over`, not `match_ended`.
+- There is no periodic clock message. A client counts down between messages and can send `request_state`.
+
+### Test time
+
+In Development only, `Match:InitialSeconds` (1 to 3600) replaces the 5 minutes. The grace stays at 10 seconds.
+
+```powershell
+dotnet run --project src/Chess.Server -- "--Match:InitialSeconds=10"
+```
 
 ### Test start position
 

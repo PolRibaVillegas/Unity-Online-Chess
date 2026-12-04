@@ -130,9 +130,9 @@ public class MatchTests
         MatchSettings production = MatchSettings.Create(PromotionFen, isDevelopment: false);
 
         Assert.Equal(PromotionFen, development.StartFen);
-        Assert.False(development.IgnoredStartFen);
+        Assert.Empty(development.IgnoredKeys);
         Assert.Null(production.StartFen);
-        Assert.True(production.IgnoredStartFen);
+        Assert.Equal(MatchSettings.StartFenKey, Assert.Single(production.IgnoredKeys));
         Assert.Null(MatchSettings.Create(null, isDevelopment: true).StartFen);
     }
 
