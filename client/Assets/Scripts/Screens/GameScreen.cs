@@ -12,8 +12,8 @@ namespace ChessClient.Screens
 {
     /// <summary>
     /// Sets up the Game scene. Opened from the menu, it is a local game: board, controller, HUD and
-    /// a local clock. Opened for an online match, it shows the board from the player's side and the
-    /// two players, without moves or clocks, until the server plays the game (Phase 6).
+    /// a local clock. Opened for an online match, it shows what OnlineGame holds, as the server
+    /// decides it, and the dialogs for resigning and for the end of the game.
     /// It also keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
@@ -35,8 +35,13 @@ namespace ChessClient.Screens
         private int _firstMoveNumber;
 
         // Only in an online match.
-        private MatchmakingClient _matchmaking;
-        private Button _leaveButton;
+        private OnlineGame _online;
+        private PromotionPicker _picker;
+        private Button _resignButton;
+        private Button _menuButton;
+        private RectTransform _resignDialog;
+        private RectTransform _endPanel;
+        private bool _endShown;
 
         private void Start()
         {
@@ -46,16 +51,18 @@ namespace ChessClient.Screens
             MatchInfo match = null;
             if (app.OnlineGameRequested)
             {
-                // The match may have ended between being found and this scene starting.
-                if (app.Matchmaking.State != MatchmakingState.InMatch)
+                // The match may have been dropped between being found and this scene starting.
+                // A game that already has its result is still shown.
+                if (app.Online.Phase == OnlineGamePhase.None)
                 {
                     app.GoToMain();
                     return;
                 }
 
-                match = app.Matchmaking.CurrentMatch;
+                match = app.Online.Match;
             }
 
+            // Online, this only gives the board its size; the position comes from the server.
             _game = match == null ? CreateGame() : GameState.NewGame();
             _firstMoveNumber = _game.FullmoveNumber;
 
@@ -78,21 +85,23 @@ namespace ChessClient.Screens
 
             // The picker is added to the canvas when it opens, so it covers the buttons and HUD.
             var picker = new PromotionPicker(_canvas);
-            _controller = new GameController(_game, _boardView, picker);
+            _controller = new GameController(
+                () => _game, () => true, move => _game.TryApply(move), _boardView, picker);
             _controller.MoveApplied += OnPositionChanged;
             OnPositionChanged();
         }
 
-        // No controller, so the board takes no moves, and no local clock, so nothing counts down.
         private void StartOnlineMatch(AppFlow app, MatchInfo match)
         {
-            PlayerColor mine = match.IsWhite ? PlayerColor.White : PlayerColor.Black;
-            _boardView.SetOrientation(mine);
-            _boardView.Show(_game.Board);
+            _online = app.Online;
+            _boardView.SetOrientation(_online.MyColor);
 
             var topLeft = new Vector2(0f, 1f);
-            _leaveButton = UiFactory.CreateButton(
-                _canvas, MatchmakingTexts.LeaveMatch, topLeft, new Vector2(30f, -30f), OnLeaveMatch);
+            var corner = new Vector2(30f, -30f);
+            _resignButton = UiFactory.CreateButton(
+                _canvas, OnlineGameTexts.Resign, topLeft, corner, OpenResignDialog);
+            _menuButton = UiFactory.CreateButton(
+                _canvas, OnlineGameTexts.BackToMenu, topLeft, corner, BackToMenu);
 
             PlayerSession me = app.Session;
             string myName = me == null ? "You" : me.Username + " (Elo " + me.Elo + ")";
@@ -101,33 +110,116 @@ namespace ChessClient.Screens
                 new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(1000f, 80f));
 
             _hud = new GameHud(_canvas);
-            _hud.ShowText("You play " + mine + "\n\nMoves arrive\nin Phase 6.");
-            _hud.ShowClocks(match.InitialSeconds, match.InitialSeconds, null, mine);
+            _picker = new PromotionPicker(_canvas);
+            _controller = new GameController(
+                () => _online.Position, () => _online.CanMove,
+                move => _online.TryMove(move.From, move.To, move.Promotion), _boardView, _picker);
 
-            // The match ends when the server says so. AppFlow then returns to the menu.
-            _matchmaking = app.Matchmaking;
-            _matchmaking.Changed += RefreshLeaveButton;
-            RefreshLeaveButton();
+            _online.Changed += RefreshOnline;
+            RefreshOnline();
         }
 
         private void OnDestroy()
         {
-            if (_matchmaking != null) _matchmaking.Changed -= RefreshLeaveButton;
+            if (_online != null) _online.Changed -= RefreshOnline;
         }
 
-        private void OnLeaveMatch()
+        private void RefreshOnline()
         {
-            if (_matchmaking.CanLeaveMatch) _matchmaking.LeaveMatch();
+            // None: the game was dropped and the screen is about to be left. The other check is
+            // for a game that is closing, when the buttons can already be gone.
+            if (_online.Phase == OnlineGamePhase.None || _resignButton == null) return;
+
+            bool over = _online.Phase == OnlineGamePhase.Over;
+
+            _controller.Refresh();
+            _hud.ShowText(OnlineGameTexts.Status(_online));
+            if (_online.Position != null) _hud.ShowMoves(_online.Position.History, _online.FirstMoveNumber);
+            ShowOnlineClocks();
+
+            _resignButton.gameObject.SetActive(!over);
+            _resignButton.interactable = _online.CanResign;
+            _menuButton.gameObject.SetActive(over);
+            if (!_online.CanResign) CloseResignDialog();
+
+            // Once: "View board" closes it for good.
+            if (over && !_endShown) OpenEndPanel();
         }
 
-        private void RefreshLeaveButton()
+        private void ShowOnlineClocks()
         {
-            // The button can already be gone while the game is closing.
-            if (_leaveButton != null) _leaveButton.interactable = _matchmaking.CanLeaveMatch;
+            _hud.ShowClocks(
+                _online.SecondsLeft(PlayerColor.White), _online.SecondsLeft(PlayerColor.Black),
+                _online.RunningClock, _boardView.Orientation);
+        }
+
+        private void OpenResignDialog()
+        {
+            if (!_online.CanResign || _resignDialog != null) return;
+
+            _resignDialog = UiFactory.CreateOverlay(_canvas, "Resign dialog");
+            var center = new Vector2(0.5f, 0.5f);
+            UiFactory.CreateLabel(
+                _resignDialog, OnlineGameTexts.ResignQuestion, 48f, center, new Vector2(0f, 90f),
+                new Vector2(700f, 80f));
+            UiFactory.CreateButton(_resignDialog, OnlineGameTexts.Resign, center, Vector2.zero, () =>
+            {
+                CloseResignDialog();
+                _online.Resign();
+            });
+            UiFactory.CreateButton(
+                _resignDialog, OnlineGameTexts.KeepPlaying, center, new Vector2(0f, -90f), CloseResignDialog);
+        }
+
+        private void CloseResignDialog()
+        {
+            if (_resignDialog == null) return;
+
+            Destroy(_resignDialog.gameObject);
+            _resignDialog = null;
+        }
+
+        private void OpenEndPanel()
+        {
+            _endShown = true;
+            _endPanel = UiFactory.CreateOverlay(_canvas, "End of game");
+            var center = new Vector2(0.5f, 0.5f);
+            UiFactory.CreateLabel(
+                _endPanel, OnlineGameTexts.Title(_online), 64f, center, new Vector2(0f, 150f),
+                new Vector2(900f, 90f));
+            UiFactory.CreateLabel(
+                _endPanel, OnlineGameTexts.Reason(_online.Reason), 40f, center, new Vector2(0f, 60f),
+                new Vector2(900f, 110f));
+            UiFactory.CreateButton(
+                _endPanel, OnlineGameTexts.BackToMenu, center, new Vector2(0f, -50f), BackToMenu);
+            UiFactory.CreateButton(
+                _endPanel, OnlineGameTexts.ViewBoard, center, new Vector2(0f, -140f), CloseEndPanel);
+        }
+
+        private void CloseEndPanel()
+        {
+            if (_endPanel == null) return;
+
+            Destroy(_endPanel.gameObject);
+            _endPanel = null;
+        }
+
+        private void BackToMenu()
+        {
+            _online.Changed -= RefreshOnline;
+            _online.Clear();
+            AppFlow.Instance.GoToMain();
         }
 
         private void Update()
         {
+            if (_online != null)
+            {
+                // The scene may still be running after the game was dropped.
+                if (_online.Phase != OnlineGamePhase.None) ShowOnlineClocks();
+                return;
+            }
+
             if (_clock == null) return;
 
             UpdateClock();

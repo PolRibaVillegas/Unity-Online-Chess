@@ -100,6 +100,18 @@ namespace ChessClient.Net
         /// </summary>
         public GameState Position { get; private set; }
 
+        /// <summary>The move number of the starting position, for the move list. 1 before "match_state".</summary>
+        public int FirstMoveNumber { get; private set; } = 1;
+
+        /// <summary>
+        /// True after a "match_state" that made no sense, until a good one. The game cannot go on,
+        /// but it can still be resigned.
+        /// </summary>
+        public bool IsStateInvalid { get; private set; }
+
+        /// <summary>True after the server refused the player's move, until the next one.</summary>
+        public bool WasMoveRejected { get; private set; }
+
         public PlayerColor MyColor => Match != null && !Match.IsWhite ? PlayerColor.Black : PlayerColor.White;
 
         /// <summary>From "game_over": one of <see cref="GameResults"/>, or null.</summary>
@@ -111,13 +123,16 @@ namespace ChessClient.Net
         public bool IsMovePending => _pendingMove != null;
 
         public bool CanMove =>
-            Phase == OnlineGamePhase.Playing && !_syncing && _pendingMove == null && _resignId == null
+            Phase == OnlineGamePhase.Playing && !_syncing && !IsStateInvalid && _pendingMove == null && _resignId == null
             && !Position.IsOver && Position.SideToMove == MyColor;
 
-        public bool CanResign => Phase == OnlineGamePhase.Playing && _resignId == null;
+        public bool CanResign =>
+            (Phase == OnlineGamePhase.Playing || (Phase == OnlineGamePhase.Starting && IsStateInvalid))
+            && _resignId == null;
 
         public bool CanOfferDraw =>
-            Phase == OnlineGamePhase.Playing && _drawId == null && _resignId == null && _drawOfferBy == null
+            Phase == OnlineGamePhase.Playing && !IsStateInvalid && _drawId == null && _resignId == null
+            && _drawOfferBy == null
             && (_movesAtOffer == null || MyConfirmedMoves() - _movesAtOffer >= MovesBetweenDrawOffers);
 
         /// <summary>True while the player's own offer waits for the opponent.</summary>
@@ -128,7 +143,8 @@ namespace ChessClient.Net
         /// so it is false as soon as one is sent.
         /// </summary>
         public bool CanAnswerDraw =>
-            Phase == OnlineGamePhase.Playing && _drawId == null && _resignId == null && _pendingMove == null
+            Phase == OnlineGamePhase.Playing && !IsStateInvalid && _drawId == null && _resignId == null
+            && _pendingMove == null
             && _drawOfferBy == MyColor.Opponent();
 
         /// <summary>The clock that is counting down, or null. It changes when the server confirms a move.</summary>
@@ -205,6 +221,7 @@ namespace ChessClient.Net
 
             _moveId = id;
             _pendingMove = move;
+            WasMoveRejected = false;
             Changed?.Invoke();
             return true;
         }
@@ -248,6 +265,9 @@ namespace ChessClient.Net
             _syncing = false;
             _drawOfferBy = null;
             _movesAtOffer = null;
+            FirstMoveNumber = 1;
+            IsStateInvalid = false;
+            WasMoveRejected = false;
             ForgetRequests();
         }
 
@@ -272,11 +292,16 @@ namespace ChessClient.Net
             {
                 // Asking again would give the same answer, so only report it.
                 _reportProblem("\"match_state\" does not add up and was ignored.");
+                IsStateInvalid = true;
+                Changed?.Invoke();
                 return;
             }
 
             _startFen = state.StartFen;
             _startSide = startSide;
+            // The replay has checked that the text is a valid position.
+            FirstMoveNumber = GameState.FromFen(state.StartFen).FullmoveNumber;
+            IsStateInvalid = false;
             _moves.Clear();
             _moves.AddRange(state.Moves);
             Position = position;
@@ -332,6 +357,7 @@ namespace ChessClient.Net
             RestoreConfirmedPosition();
             _pendingMove = null;
             _moveId = null;
+            WasMoveRejected = true;
             Changed?.Invoke();
             MoveRejected?.Invoke();
         }
@@ -385,6 +411,7 @@ namespace ChessClient.Net
                 if (error.Code != ErrorCodes.NoMatch)
                 {
                     _reportProblem($"The server refused the move ({error.Code}): {error.Message}");
+                    WasMoveRejected = true;
                     Resync();
                 }
             }

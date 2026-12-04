@@ -50,7 +50,8 @@ namespace ChessClient.Game
             });
         }
 
-        private void Close()
+        /// <summary>Removes the dialog, if it is open, without choosing or cancelling.</summary>
+        public void Close()
         {
             if (_overlay == null) return;
 
