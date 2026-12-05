@@ -1,6 +1,7 @@
 // Also compiled by tests/Chess.Server.Tests: no Unity APIs here.
 #nullable disable
 
+using System;
 using Chess.Core;
 using Chess.Protocol.Messages;
 
@@ -16,6 +17,16 @@ namespace ChessClient.Net
         public const string YourMove = "Your move";
         public const string OpponentsMove = "Opponent's move";
         public const string Check = "Check!";
+
+        public const string DrawDeclined = "Draw declined";
+        public const string OfferDraw = "Offer draw";
+        public const string DrawOffered = "Draw offered";
+        public const string OfferDrawQuestion = "Offer a draw?";
+        public const string Offer = "Offer";
+        public const string Cancel = "Cancel";
+        public const string OpponentOffersDraw = "Your opponent\noffers a draw";
+        public const string Accept = "Accept";
+        public const string Decline = "Decline";
 
         public const string Resign = "Resign";
         public const string ResignQuestion = "Resign this game?";
@@ -38,7 +49,30 @@ namespace ChessClient.Net
 
             string text = game.Position.SideToMove == game.MyColor ? YourMove : OpponentsMove;
             if (game.Position.IsCheck) text = Lines(text, Check);
+            if (game.WasDrawDeclined) text = Lines(DrawDeclined, text);
             return game.WasMoveRejected ? Lines(MoveRejected, text) : text;
+        }
+
+        /// <summary>The label of the button that offers a draw.</summary>
+        public static string DrawButton(OnlineGame game)
+        {
+            if (game.IsDrawOfferedByMe) return DrawOffered;
+
+            int moves = game.MovesUntilDrawOffer;
+            if (moves == 0) return OfferDraw;
+            return OfferDraw + " (" + moves + (moves == 1 ? " move)" : " moves)");
+        }
+
+        /// <summary>
+        /// The first-move grace left, rounded up like the clocks, such as "Grace 0:07".
+        /// Null when none is left.
+        /// </summary>
+        public static string Grace(double seconds)
+        {
+            if (seconds <= 0) return null;
+
+            int whole = (int)Math.Ceiling(seconds);
+            return $"Grace {whole / 60}:{whole % 60:00}";
         }
 
         /// <summary>How a finished game went for this player.</summary>

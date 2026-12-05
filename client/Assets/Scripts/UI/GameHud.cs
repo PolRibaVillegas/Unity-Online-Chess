@@ -88,12 +88,20 @@ namespace ChessClient.UI
             _moveScroll.verticalNormalizedPosition = 0f;
         }
 
-        /// <summary>Each clock sits on the same side as its player's pieces.</summary>
-        public void ShowClocks(double white, double black, PlayerColor? running, PlayerColor bottom)
+        /// <summary>
+        /// Each clock sits on the same side as its player's pieces. The note, if any, is written
+        /// under the time of the running clock.
+        /// </summary>
+        public void ShowClocks(
+            double white, double black, PlayerColor? running, PlayerColor bottom, string runningNote = null)
         {
             PlayerColor top = bottom.Opponent();
-            _bottomClock.Show(bottom, bottom == PlayerColor.White ? white : black, running == bottom);
-            _topClock.Show(top, top == PlayerColor.White ? white : black, running == top);
+            _bottomClock.Show(
+                bottom, bottom == PlayerColor.White ? white : black, running == bottom,
+                running == bottom ? runningNote : null);
+            _topClock.Show(
+                top, top == PlayerColor.White ? white : black, running == top,
+                running == top ? runningNote : null);
         }
 
         private static string DescribeStatus(GameState game)
@@ -133,11 +141,12 @@ namespace ChessClient.UI
                     (RectTransform)_background.transform, "", 40f, center, Vector2.zero, size);
             }
 
-            public void Show(PlayerColor color, double seconds, bool isRunning)
+            public void Show(PlayerColor color, double seconds, bool isRunning, string note)
             {
                 // Rounded up, so 0:00 only appears when no time is left.
                 var time = TimeSpan.FromSeconds(Math.Ceiling(seconds));
-                _label.text = color + "   " + (int)time.TotalMinutes + ":" + time.Seconds.ToString("00");
+                string text = color + "   " + (int)time.TotalMinutes + ":" + time.Seconds.ToString("00");
+                _label.text = note == null ? text : text + "\n<size=65%>" + note + "</size>";
                 _background.color = isRunning ? RunningClock : IdleClock;
             }
         }

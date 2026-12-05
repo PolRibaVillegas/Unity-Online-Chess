@@ -142,6 +142,126 @@ public class OnlineGameTextsTests
         Assert.Equal("Your move", OnlineGameTexts.Status(_game));
     }
 
+    // The server confirms the last of these moves, such as "e2e4", played from the start.
+    private void Applied(params string[] moves)
+    {
+        GameState game = GameState.NewGame();
+        foreach (string move in moves)
+        {
+            Assert.True(Square.TryParse(move[..2], out Square from));
+            Assert.True(Square.TryParse(move[2..], out Square to));
+            Assert.True(game.TryApply(new Move(from, to)));
+        }
+
+        Receive(MessageTypes.MoveApplied, null, new MoveAppliedPayload
+        {
+            MatchId = "m1",
+            Ply = moves.Length,
+            From = moves[^1][..2],
+            To = moves[^1][2..],
+            Fen = game.ToFen(),
+            Clocks = Clocks()
+        });
+    }
+
+    private void Offered(string by) =>
+        Receive(MessageTypes.DrawOffered, null, new DrawOfferedPayload { MatchId = "m1", By = by });
+
+    private void Declined() =>
+        Receive(MessageTypes.DrawDeclined, null, new DrawDeclinedPayload { MatchId = "m1" });
+
+    [Fact]
+    public void TheDrawButton_ShowsTheOfferAndThenTheWait()
+    {
+        Begin();
+        State();
+        Assert.Equal("Offer draw", OnlineGameTexts.DrawButton(_game));
+
+        Offered(MatchColors.White);
+        Assert.Equal("Draw offered", OnlineGameTexts.DrawButton(_game));
+
+        Declined();
+        Assert.Equal("Offer draw (5 moves)", OnlineGameTexts.DrawButton(_game));
+        Assert.False(_game.CanOfferDraw);
+
+        string[] moves = { "a2a3", "a7a6", "b2b3", "b7b6", "c2c3", "c7c6", "d2d3", "d7d6", "e2e3" };
+        for (int count = 1; count <= moves.Length; count++)
+        {
+            Applied(moves[..count]);
+            if (count == 7) Assert.Equal("Offer draw (1 move)", OnlineGameTexts.DrawButton(_game));
+        }
+
+        Assert.Equal(0, _game.MovesUntilDrawOffer);
+        Assert.Equal("Offer draw", OnlineGameTexts.DrawButton(_game));
+        Assert.True(_game.CanOfferDraw);
+    }
+
+    [Fact]
+    public void ADeclinedOffer_IsSaidUntilTheNextMove()
+    {
+        Begin();
+        State();
+        Offered(MatchColors.White);
+
+        Declined();
+        Assert.Equal("Draw declined\nYour move", OnlineGameTexts.Status(_game));
+
+        Assert.True(_game.TryMove(new Square(4, 1), new Square(4, 3)));
+        Assert.Equal("Opponent's move", OnlineGameTexts.Status(_game));
+    }
+
+    [Fact]
+    public void AnOfferCancelledByTheOpponentsMove_CountsAsDeclined()
+    {
+        Begin();
+        State();
+        Offered(MatchColors.White);
+        Assert.True(_game.TryMove(new Square(4, 1), new Square(4, 3)));
+        Applied("e2e4");
+        Assert.False(_game.WasDrawDeclined);
+
+        Applied("e2e4", "e7e5");
+
+        Assert.Equal("Draw declined\nYour move", OnlineGameTexts.Status(_game));
+        Applied("e2e4", "e7e5", "g1f3");
+        Assert.False(_game.WasDrawDeclined);
+    }
+
+    [Fact]
+    public void ADeclineBeforeTheOwnMoveIsConfirmed_StaysSaid()
+    {
+        Begin();
+        State();
+        Offered(MatchColors.White);
+        Assert.True(_game.TryMove(new Square(4, 1), new Square(4, 3)));
+
+        Declined();
+        Applied("e2e4");
+
+        Assert.Equal("Draw declined\nOpponent's move", OnlineGameTexts.Status(_game));
+    }
+
+    [Fact]
+    public void DecliningTheOpponentsOffer_SaysNothing()
+    {
+        Begin();
+        State();
+        Offered(MatchColors.Black);
+        Assert.True(_game.CanAnswerDraw);
+
+        Declined();
+
+        Assert.False(_game.WasDrawDeclined);
+        Assert.Equal("Your move", OnlineGameTexts.Status(_game));
+    }
+
+    [Theory]
+    [InlineData(10.0, "Grace 0:10")]
+    [InlineData(6.2, "Grace 0:07")]
+    [InlineData(0.0, null)]
+    public void TheGrace_IsRoundedUpAndGoneAtZero(double seconds, string? expected) =>
+        Assert.Equal(expected, OnlineGameTexts.Grace(seconds));
+
     [Fact]
     public void TheFirstMoveNumber_ComesFromTheStartingPosition()
     {

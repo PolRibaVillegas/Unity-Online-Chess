@@ -112,6 +112,18 @@ namespace ChessClient.Net
         /// <summary>True after the server refused the player's move, until the next one.</summary>
         public bool WasMoveRejected { get; private set; }
 
+        /// <summary>
+        /// True after the opponent turned down the player's draw offer, by saying so or by moving,
+        /// until the next move.
+        /// </summary>
+        public bool WasDrawDeclined { get; private set; }
+
+        /// <summary>Own moves still needed before the player can offer a draw again. 0 when none.</summary>
+        public int MovesUntilDrawOffer =>
+            _movesAtOffer == null
+                ? 0
+                : Math.Max(0, MovesBetweenDrawOffers - (MyConfirmedMoves() - _movesAtOffer.Value));
+
         public PlayerColor MyColor => Match != null && !Match.IsWhite ? PlayerColor.Black : PlayerColor.White;
 
         /// <summary>From "game_over": one of <see cref="GameResults"/>, or null.</summary>
@@ -222,6 +234,7 @@ namespace ChessClient.Net
             _moveId = id;
             _pendingMove = move;
             WasMoveRejected = false;
+            WasDrawDeclined = false;
             Changed?.Invoke();
             return true;
         }
@@ -268,6 +281,7 @@ namespace ChessClient.Net
             FirstMoveNumber = 1;
             IsStateInvalid = false;
             WasMoveRejected = false;
+            WasDrawDeclined = false;
             ForgetRequests();
         }
 
@@ -308,6 +322,7 @@ namespace ChessClient.Net
             _pendingMove = null;
             _moveId = null;
             _syncing = false;
+            WasDrawDeclined = false;
             _drawOfferBy = ColorOf(state.DrawOfferBy);
             SetClocks(state.Clocks);
             Phase = OnlineGamePhase.Playing;
@@ -340,7 +355,11 @@ namespace ChessClient.Net
             _moveId = null;
 
             // A move by the other side cancels an offer.
-            if (_drawOfferBy != null && _drawOfferBy != mover) _drawOfferBy = null;
+            bool cancelsOffer = _drawOfferBy != null && _drawOfferBy != mover;
+            // The player's own move, confirmed here, was already counted when it was sent: a decline
+            // that arrived since then still stands.
+            if (!confirmsMine) WasDrawDeclined = cancelsOffer && _drawOfferBy == MyColor;
+            if (cancelsOffer) _drawOfferBy = null;
 
             SetClocks(applied.Clocks);
             Changed?.Invoke();
@@ -394,6 +413,7 @@ namespace ChessClient.Net
             if (!IsLive(declined.MatchId)) return;
 
             if (_drawId != null && envelope.Id == _drawId) _drawId = null;
+            if (_drawOfferBy == MyColor) WasDrawDeclined = true;
             _drawOfferBy = null;
             Changed?.Invoke();
         }

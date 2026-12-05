@@ -5,6 +5,7 @@ using ChessClient.Game;
 using ChessClient.Net;
 using ChessClient.UI;
 using ChessClient.Views;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -13,7 +14,7 @@ namespace ChessClient.Screens
     /// <summary>
     /// Sets up the Game scene. Opened from the menu, it is a local game: board, controller, HUD and
     /// a local clock. Opened for an online match, it shows what OnlineGame holds, as the server
-    /// decides it, and the dialogs for resigning and for the end of the game.
+    /// decides it, the draw offers and the dialogs for resigning and for the end of the game.
     /// It also keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
@@ -39,7 +40,13 @@ namespace ChessClient.Screens
         private PromotionPicker _picker;
         private Button _resignButton;
         private Button _menuButton;
-        private RectTransform _resignDialog;
+        private Button _drawButton;
+        private TextMeshProUGUI _drawButtonLabel;
+        private GameObject _offerBox;
+
+        // The question on screen, if any, and whether it still makes sense to answer it.
+        private RectTransform _confirmDialog;
+        private Func<bool> _confirmAllowed;
         private RectTransform _endPanel;
         private bool _endShown;
 
@@ -102,6 +109,9 @@ namespace ChessClient.Screens
                 _canvas, OnlineGameTexts.Resign, topLeft, corner, OpenResignDialog);
             _menuButton = UiFactory.CreateButton(
                 _canvas, OnlineGameTexts.BackToMenu, topLeft, corner, BackToMenu);
+            _drawButton = UiFactory.CreateButton(
+                _canvas, OnlineGameTexts.OfferDraw, topLeft, new Vector2(30f, -120f), OpenDrawDialog);
+            _drawButtonLabel = _drawButton.GetComponentInChildren<TextMeshProUGUI>();
 
             PlayerSession me = app.Session;
             string myName = me == null ? "You" : me.Username + " (Elo " + me.Elo + ")";
@@ -110,6 +120,8 @@ namespace ChessClient.Screens
                 new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(1000f, 80f));
 
             _hud = new GameHud(_canvas);
+            // Made before any dialog is opened, so the dialogs cover it.
+            _offerBox = CreateOfferBox();
             _picker = new PromotionPicker(_canvas);
             _controller = new GameController(
                 () => _online.Position, () => _online.CanMove,
@@ -140,7 +152,11 @@ namespace ChessClient.Screens
             _resignButton.gameObject.SetActive(!over);
             _resignButton.interactable = _online.CanResign;
             _menuButton.gameObject.SetActive(over);
-            if (!_online.CanResign) CloseResignDialog();
+            _drawButton.gameObject.SetActive(!over);
+            _drawButton.interactable = _online.CanOfferDraw;
+            _drawButtonLabel.text = OnlineGameTexts.DrawButton(_online);
+            _offerBox.SetActive(_online.CanAnswerDraw);
+            if (_confirmDialog != null && !_confirmAllowed()) CloseConfirmDialog();
 
             // Once: "View board" closes it for good.
             if (over && !_endShown) OpenEndPanel();
@@ -148,35 +164,74 @@ namespace ChessClient.Screens
 
         private void ShowOnlineClocks()
         {
+            PlayerColor? running = _online.RunningClock;
+            string grace = running.HasValue
+                ? OnlineGameTexts.Grace(_online.GraceSecondsLeft(running.Value))
+                : null;
+
             _hud.ShowClocks(
                 _online.SecondsLeft(PlayerColor.White), _online.SecondsLeft(PlayerColor.Black),
-                _online.RunningClock, _boardView.Orientation);
+                running, _boardView.Orientation, grace);
         }
 
-        private void OpenResignDialog()
+        // A small box beside the board, which stays usable.
+        private GameObject CreateOfferBox()
         {
-            if (!_online.CanResign || _resignDialog != null) return;
+            var bottomLeft = Vector2.zero;
+            Image box = UiFactory.CreatePanel(
+                _canvas, "Draw offer", bottomLeft, new Vector2(30f, 30f), new Vector2(360f, 280f));
+            box.color = new Color(0.25f, 0.27f, 0.31f);
 
-            _resignDialog = UiFactory.CreateOverlay(_canvas, "Resign dialog");
+            var rect = (RectTransform)box.transform;
             var center = new Vector2(0.5f, 0.5f);
             UiFactory.CreateLabel(
-                _resignDialog, OnlineGameTexts.ResignQuestion, 48f, center, new Vector2(0f, 90f),
-                new Vector2(700f, 80f));
-            UiFactory.CreateButton(_resignDialog, OnlineGameTexts.Resign, center, Vector2.zero, () =>
-            {
-                CloseResignDialog();
-                _online.Resign();
-            });
+                rect, OnlineGameTexts.OpponentOffersDraw, 34f, center, new Vector2(0f, 80f),
+                new Vector2(340f, 100f));
             UiFactory.CreateButton(
-                _resignDialog, OnlineGameTexts.KeepPlaying, center, new Vector2(0f, -90f), CloseResignDialog);
+                rect, OnlineGameTexts.Accept, center, new Vector2(0f, -15f), () => _online.AcceptDraw());
+            UiFactory.CreateButton(
+                rect, OnlineGameTexts.Decline, center, new Vector2(0f, -95f), () => _online.DeclineDraw());
+
+            box.gameObject.SetActive(false);
+            return box.gameObject;
         }
 
-        private void CloseResignDialog()
-        {
-            if (_resignDialog == null) return;
+        private void OpenResignDialog() =>
+            OpenConfirmDialog(
+                OnlineGameTexts.ResignQuestion, OnlineGameTexts.Resign, OnlineGameTexts.KeepPlaying,
+                () => _online.CanResign, () => _online.Resign());
 
-            Destroy(_resignDialog.gameObject);
-            _resignDialog = null;
+        private void OpenDrawDialog() =>
+            OpenConfirmDialog(
+                OnlineGameTexts.OfferDrawQuestion, OnlineGameTexts.Offer, OnlineGameTexts.Cancel,
+                () => _online.CanOfferDraw, () => _online.OfferDraw());
+
+        private void OpenConfirmDialog(
+            string question, string confirmText, string cancelText, Func<bool> allowed, Action confirm)
+        {
+            if (!allowed() || _confirmDialog != null) return;
+
+            _confirmAllowed = allowed;
+            _confirmDialog = UiFactory.CreateOverlay(_canvas, "Confirm dialog");
+            var center = new Vector2(0.5f, 0.5f);
+            UiFactory.CreateLabel(
+                _confirmDialog, question, 48f, center, new Vector2(0f, 90f), new Vector2(700f, 80f));
+            UiFactory.CreateButton(_confirmDialog, confirmText, center, Vector2.zero, () =>
+            {
+                CloseConfirmDialog();
+                confirm();
+            });
+            UiFactory.CreateButton(
+                _confirmDialog, cancelText, center, new Vector2(0f, -90f), CloseConfirmDialog);
+        }
+
+        private void CloseConfirmDialog()
+        {
+            if (_confirmDialog == null) return;
+
+            Destroy(_confirmDialog.gameObject);
+            _confirmDialog = null;
+            _confirmAllowed = null;
         }
 
         private void OpenEndPanel()
