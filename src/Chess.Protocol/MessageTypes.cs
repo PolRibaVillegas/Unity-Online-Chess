@@ -23,7 +23,6 @@ namespace Chess.Protocol
         public const string EchoReply = "echo_reply";
         public const string QueueStatus = "queue_status";
         public const string MatchFound = "match_found";
-        public const string MatchEnded = "match_ended";
         public const string MatchState = "match_state";
         public const string MoveApplied = "move_applied";
         public const string MoveRejected = "move_rejected";

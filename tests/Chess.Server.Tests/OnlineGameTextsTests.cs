@@ -76,6 +76,30 @@ public class OnlineGameTextsTests
     }
 
     [Fact]
+    public void Reconnecting_IsSaidUntilTheMatchComesBack()
+    {
+        Begin();
+        State();
+
+        _game.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+        Assert.Equal(OnlineGameTexts.Reconnecting, OnlineGameTexts.Status(_game));
+
+        _game.OnConnectionStateChanged(ConnectionState.Connected);
+        Assert.Equal(OnlineGameTexts.Reconnecting, OnlineGameTexts.Status(_game));
+
+        State();
+        Assert.Equal("Your move", OnlineGameTexts.Status(_game));
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(60.0, "Opponent disconnected\n1:00 left to return")]
+    [InlineData(41.2, "Opponent disconnected\n0:42 left to return")]
+    [InlineData(0.0, "Opponent disconnected\n0:00 left to return")]
+    public void TheOpponentsReturnTime_IsRoundedUp(double? seconds, string? expected) =>
+        Assert.Equal(expected, OnlineGameTexts.OpponentAway(seconds));
+
+    [Fact]
     public void ACheck_IsSaid()
     {
         Begin(isWhite: false);
@@ -301,6 +325,9 @@ public class OnlineGameTextsTests
     [InlineData(GameOverReasons.TimeoutInsufficientMaterial)]
     [InlineData(GameOverReasons.Resignation)]
     [InlineData(GameOverReasons.DrawAgreement)]
+    [InlineData(GameOverReasons.Abandonment)]
+    [InlineData(GameOverReasons.AbandonmentInsufficientMaterial)]
+    [InlineData(GameOverReasons.BothDisconnected)]
     public void EveryReason_HasAText(string reason)
     {
         Assert.NotEqual("", OnlineGameTexts.Reason(reason));

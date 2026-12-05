@@ -17,6 +17,7 @@ namespace ChessClient.Net
         public const string YourMove = "Your move";
         public const string OpponentsMove = "Opponent's move";
         public const string Check = "Check!";
+        public const string Reconnecting = "Reconnecting...";
 
         public const string DrawDeclined = "Draw declined";
         public const string OfferDraw = "Offer draw";
@@ -44,6 +45,7 @@ namespace ChessClient.Net
         {
             if (game.Phase == OnlineGamePhase.None) return "";
             if (game.Phase == OnlineGamePhase.Over) return Lines(Title(game), Reason(game.Reason));
+            if (game.IsReconnecting) return Reconnecting;
             if (game.Position == null) return game.IsStateInvalid ? LoadFailed : Starting;
             if (game.IsStateInvalid) return UpdateFailed;
 
@@ -75,6 +77,18 @@ namespace ChessClient.Net
             return $"Grace {whole / 60}:{whole % 60:00}";
         }
 
+        /// <summary>
+        /// While the opponent is offline, such as "Opponent disconnected\n0:42 left to return",
+        /// rounded up like the clocks. Null while they are connected.
+        /// </summary>
+        public static string OpponentAway(double? secondsLeft)
+        {
+            if (secondsLeft == null) return null;
+
+            int whole = (int)Math.Ceiling(Math.Max(0, secondsLeft.Value));
+            return $"Opponent disconnected\n{whole / 60}:{whole % 60:00} left to return";
+        }
+
         /// <summary>How a finished game went for this player.</summary>
         public static string Title(OnlineGame game)
         {
@@ -100,6 +114,10 @@ namespace ChessClient.Net
                     return "Time ran out, but checkmate\nwas not possible";
                 case GameOverReasons.Resignation: return "Resignation";
                 case GameOverReasons.DrawAgreement: return "Draw by agreement";
+                case GameOverReasons.Abandonment: return "Abandonment: did not\nreturn in time";
+                case GameOverReasons.AbandonmentInsufficientMaterial:
+                    return "Abandonment, but checkmate\nwas not possible";
+                case GameOverReasons.BothDisconnected: return "Both players\ndisconnected";
                 default: return "";
             }
         }

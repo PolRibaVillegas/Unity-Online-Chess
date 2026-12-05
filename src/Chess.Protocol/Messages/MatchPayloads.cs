@@ -73,24 +73,4 @@ namespace Chess.Protocol.Messages
         [JsonProperty("matchId", Required = Required.Always)]
         public string MatchId { get; set; }
     }
-
-    /// <summary>
-    /// Payload of "match_ended", which servers before protocol version 3 sent when a match was dropped
-    /// without a result. The server no longer sends it; it stays only until the client stops handling it.
-    /// </summary>
-    public sealed class MatchEndedPayload
-    {
-        [JsonProperty("matchId", Required = Required.Always)]
-        public string MatchId { get; set; }
-
-        /// <summary>One of <see cref="MatchEndReasons"/>.</summary>
-        [JsonProperty("reason", Required = Required.Always)]
-        public string Reason { get; set; }
-    }
-
-    public static class MatchEndReasons
-    {
-        /// <summary>The opponent's connection ended, or their login was replaced or logged out.</summary>
-        public const string OpponentDisconnected = "opponent_disconnected";
-    }
 }

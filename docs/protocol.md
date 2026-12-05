@@ -88,7 +88,7 @@ A match belongs to the two accounts, not to their connections.
   - A client that sends `request_state` for its old match right after `auth_ok` gets the missed `game_over` first, then the `no_match` error.
   - A `game_over` can also be queued to a connection that is already broken without the server knowing (up to 15 seconds). So the server keeps each player's last sent result for **2 minutes**. Within that time it sends it once more, with `missed` true, after a login that either replaces the connection it went to, or follows that connection ending without a proper close (heartbeat timeout or broken connection). A connection the client closed properly does not count. The client ignores a `game_over` for a match it has already finished.
 - Not yet handled:
-  - The client: it does not handle `opponent_disconnected`, `opponent_reconnected` or a resumed `match_found` yet, and still ends the match when its connection is lost (Phase 7 step 4).
+  - The Unity screens do not show the reconnection, the opponent's countdown or a missed result yet, and the game does not turn on the faster retries yet (Phase 7 step 5). The client logic is ready: see [Client behavior](#client-behavior).
 
 ## Game
 
@@ -210,8 +210,17 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
 - The client also drops a connection after 15 seconds without any message from the server.
 - It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection with an accepted login.
 - After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection with an accepted login.
+- **During a match** (`ServerConnection.KeepReconnecting`, which the owner sets while `MatchmakingClient.WantsToKeepReconnecting`), it retries about every 2 seconds, varied by up to 20%, with no limit, so the player can return before their 60 seconds run out. The refusals above still end it for good.
 - Messages are not kept while disconnected, because an old request could be wrong after reconnecting.
-- Matchmaking (`MatchmakingClient`): one request is in flight at a time, and the client is `Searching` only after `queue_status` confirms it. Cancelling waits for the reply too. A `match_found` always wins, even over a cancel that is still in flight, and a later `queue_status` with `searching` false is ignored during a match. An `error` reply to a request frees it. A `match_found` with an unknown color is answered with `resign`. Any loss of the connection puts the client back to idle, ending a match with the cause "connection lost", and after reconnecting the player searches again.
+- Matchmaking (`MatchmakingClient`): one request is in flight at a time, and the client is `Searching` only after `queue_status` confirms it. Cancelling waits for the reply too. A `match_found` always wins, even over a cancel that is still in flight, and a later `queue_status` with `searching` false is ignored during a match. An `error` reply to a request frees it. A `match_found` with an unknown color is answered with `resign`. Losing the connection ends a search, and after reconnecting the player searches again.
+- **A lost connection during a match** does not end it. The client stays in the match (`IsReconnecting`), keeps the board, the moves and the clocks, which go on counting down, and sends nothing. A move that was not confirmed is taken back. After `auth_ok` it sends `request_state` for the match:
+  - `match_found` with `resumed` true for that match, then `match_state`: the game goes on.
+  - `game_over` (with `missed` true) for that match: the game shows its result.
+  - `no_match` with no `game_over` before it: the match ends with the cause "no longer available".
+  - A connection that ends for good (replaced login, logout, refused login, a deliberate disconnect, or running out of retries when the faster retries are off) ends the match with the cause "connection lost".
+- A `match_found` with `resumed` true while idle (for example after the game was restarted) starts following that match like a new pairing. One for another match than the current one replaces it.
+- A `game_over` with `missed` true for a match the client was not following is reported once, for the main screen. A `game_over` for the match it has just finished is ignored.
+- `OnlineGame.OpponentReturnSecondsLeft` comes from `opponent_disconnected` and from the opponent's entry in `match_state.disconnectMsLeft`, is counted down by the client, and is cleared by `opponent_reconnected`, a `match_state` without it, and `game_over`.
 
 The client's timings are in `ConnectionSettings`.
 

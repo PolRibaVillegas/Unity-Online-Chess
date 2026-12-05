@@ -20,6 +20,7 @@ public class MatchmakingClientTests
             Client = new MatchmakingClient(Router, Send, Problems.Add);
             Client.MatchFound += Found.Add;
             Client.MatchEnded += Ended.Add;
+            Client.MissedResult += Missed.Add;
             if (connected) Client.OnConnectionStateChanged(ConnectionState.Connected);
         }
 
@@ -29,11 +30,13 @@ public class MatchmakingClientTests
 
         public List<string> Problems { get; } = new();
 
-        public List<(string Type, string Id)> Sent { get; } = new();
+        public List<(string Type, string Id, object Payload)> Sent { get; } = new();
 
         public List<MatchInfo> Found { get; } = new();
 
         public List<MatchEndCause> Ended { get; } = new();
+
+        public List<GameOverPayload> Missed { get; } = new();
 
         public string LastId => Sent[Sent.Count - 1].Id;
 
@@ -47,18 +50,40 @@ public class MatchmakingClientTests
         public void Status(string id, bool searching) =>
             Receive(MessageTypes.QueueStatus, id, new QueueStatusPayload { Searching = searching });
 
-        public void MatchFound(string matchId = "m1", string color = MatchColors.White) =>
+        public void MatchFound(string matchId = "m1", string color = MatchColors.White, bool resumed = false) =>
             Receive(MessageTypes.MatchFound, null, new MatchFoundPayload
             {
                 MatchId = matchId,
                 Color = color,
                 OpponentName = "Opponent",
                 OpponentElo = 1337,
-                TimeControl = new TimeControlPayload { InitialSeconds = 300, IncrementSeconds = 0, FirstMoveGraceSeconds = 10 }
+                TimeControl = new TimeControlPayload { InitialSeconds = 300, IncrementSeconds = 0, FirstMoveGraceSeconds = 10 },
+                Resumed = resumed
             });
 
-        public void MatchEnded(string reason, string matchId = "m1", string? id = null) =>
-            Receive(MessageTypes.MatchEnded, id, new MatchEndedPayload { MatchId = matchId, Reason = reason });
+        public void GameOver(string matchId = "m1", bool missed = false) =>
+            Receive(MessageTypes.GameOver, null, new GameOverPayload
+            {
+                MatchId = matchId,
+                Result = GameResults.White,
+                Reason = GameOverReasons.Abandonment,
+                Clocks = new ClocksPayload
+                {
+                    White = new PlayerClockPayload { MsLeft = 1000 },
+                    Black = new PlayerClockPayload { MsLeft = 1000 }
+                },
+                Missed = missed
+            });
+
+        // The connection breaks and comes back; the client asks for its match.
+        public string Reconnect()
+        {
+            Client.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+            Client.OnConnectionStateChanged(ConnectionState.Connecting);
+            Client.OnConnectionStateChanged(ConnectionState.Connected);
+            Assert.Equal(MessageTypes.RequestState, Sent[^1].Type);
+            return LastId;
+        }
 
         public void Error(string id, string code) =>
             Receive(MessageTypes.Error, id, new ErrorPayload { Code = code, Message = "text" });
@@ -79,7 +104,7 @@ public class MatchmakingClientTests
         private string Send(string type, object payload)
         {
             string id = "r" + ++_lastId;
-            Sent.Add((type, id));
+            Sent.Add((type, id, payload));
             return id;
         }
     }
@@ -196,32 +221,33 @@ public class MatchmakingClientTests
         Assert.Same(match, Assert.Single(h.Found));
     }
 
-    [Theory]
-    [InlineData(MatchEndReasons.OpponentDisconnected, MatchEndCause.OpponentDisconnected)]
-    [InlineData("something new", MatchEndCause.Unknown)]
-    public void MatchEnded_GoesIdleWithTheCause(string reason, MatchEndCause cause)
+    [Fact]
+    public void MatchFoundDuringAMatch_IsReportedAndIgnored()
     {
         var h = new Harness();
         h.StartMatch();
 
-        h.MatchEnded(reason);
+        h.MatchFound("other");
 
-        Assert.Equal(MatchmakingState.Idle, h.Client.State);
-        Assert.Null(h.Client.CurrentMatch);
-        Assert.Equal(cause, Assert.Single(h.Ended));
-        Assert.True(h.Client.CanSearch);
+        Assert.Equal("m1", h.Client.CurrentMatch.MatchId);
+        Assert.Single(h.Found);
+        Assert.Single(h.Problems);
     }
 
     [Fact]
-    public void MatchEndedForAnotherMatch_IsIgnored()
+    public void AGameOverOfTheMatch_GoesIdleWithoutEndingIt()
     {
         var h = new Harness();
         h.StartMatch();
 
-        h.MatchEnded(MatchEndReasons.OpponentDisconnected, matchId: "other");
+        h.GameOver();
 
-        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+        Assert.Null(h.Client.CurrentMatch);
         Assert.Empty(h.Ended);
+        Assert.Empty(h.Missed);
+        Assert.False(h.Client.WantsToKeepReconnecting);
+        Assert.True(h.Client.CanSearch);
     }
 
     [Fact]
@@ -268,7 +294,7 @@ public class MatchmakingClientTests
     }
 
     [Fact]
-    public void ConnectionLostInAMatch_EndsItWithConnectionLost()
+    public void ConnectionEndingForGoodInAMatch_EndsItWithConnectionLost()
     {
         var h = new Harness();
         h.StartMatch();
@@ -278,6 +304,184 @@ public class MatchmakingClientTests
         Assert.Equal(MatchmakingState.Idle, h.Client.State);
         Assert.Null(h.Client.CurrentMatch);
         Assert.Equal(MatchEndCause.ConnectionLost, Assert.Single(h.Ended));
+    }
+
+    [Fact]
+    public void ConnectionEndingForGoodWhileReconnecting_EndsTheMatch()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        h.Client.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+
+        h.Client.OnConnectionStateChanged(ConnectionState.Disconnected);
+
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+        Assert.Equal(MatchEndCause.ConnectionLost, Assert.Single(h.Ended));
+    }
+
+    [Fact]
+    public void ConnectionLostInAMatch_KeepsTheMatchWhileReconnecting()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        Assert.True(h.Client.WantsToKeepReconnecting);
+        Assert.False(h.Client.IsReconnecting);
+
+        h.Client.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+
+        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+        Assert.Equal("m1", h.Client.CurrentMatch.MatchId);
+        Assert.True(h.Client.IsReconnecting);
+        Assert.True(h.Client.WantsToKeepReconnecting);
+        Assert.False(h.Client.CanSearch);
+        Assert.Empty(h.Ended);
+    }
+
+    [Fact]
+    public void AfterReconnecting_TheClientAsksForItsMatch_AndTheResumedMatchContinuesIt()
+    {
+        var h = new Harness();
+        h.StartMatch();
+
+        h.Reconnect();
+
+        var request = Assert.IsType<RequestStatePayload>(h.Sent[^1].Payload);
+        Assert.Equal("m1", request.MatchId);
+        Assert.True(h.Client.IsReconnecting);
+
+        h.MatchFound(resumed: true);
+
+        Assert.False(h.Client.IsReconnecting);
+        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+        // The same match goes on: no new pairing for the screens.
+        Assert.Single(h.Found);
+        Assert.Empty(h.Problems);
+    }
+
+    [Fact]
+    public void NoMatchAfterReconnecting_EndsTheMatchAsNoLongerAvailable()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        string requestId = h.Reconnect();
+
+        h.Error(requestId, ErrorCodes.NoMatch);
+
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+        Assert.Equal(MatchEndCause.NoLongerAvailable, Assert.Single(h.Ended));
+        Assert.False(h.Client.IsReconnecting);
+        Assert.True(h.Client.CanSearch);
+    }
+
+    [Fact]
+    public void AMissedResultBeforeNoMatch_EndsTheGameWithItsResult()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        string requestId = h.Reconnect();
+
+        h.GameOver(missed: true);
+        h.Error(requestId, ErrorCodes.NoMatch);
+
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+        Assert.Empty(h.Ended);
+        // It is the match on the screen, so it is not a notice for elsewhere.
+        Assert.Empty(h.Missed);
+    }
+
+    [Fact]
+    public void AnotherErrorForTheRequestAfterReconnecting_KeepsTheMatch()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        string requestId = h.Reconnect();
+
+        h.Error(requestId, ErrorCodes.InvalidPayload);
+
+        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+        Assert.Empty(h.Ended);
+        Assert.Single(h.Problems);
+    }
+
+    [Fact]
+    public void NoMatchAfterTheMatchCameBack_IsIgnored()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        string requestId = h.Reconnect();
+        h.MatchFound(resumed: true);
+
+        h.Error(requestId, ErrorCodes.NoMatch);
+
+        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+        Assert.Empty(h.Ended);
+    }
+
+    [Fact]
+    public void AResumedMatchWhenIdle_StartsFollowingIt()
+    {
+        var h = new Harness();
+
+        h.MatchFound("abc", MatchColors.Black, resumed: true);
+
+        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+        Assert.Equal("abc", Assert.Single(h.Found).MatchId);
+        Assert.False(h.Client.IsReconnecting);
+    }
+
+    [Fact]
+    public void AResumedMatchThatIsNotTheCurrentOne_ReplacesIt()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        h.Reconnect();
+
+        h.MatchFound("other", resumed: true);
+
+        Assert.Equal("other", h.Client.CurrentMatch.MatchId);
+        Assert.Equal(2, h.Found.Count);
+        Assert.False(h.Client.IsReconnecting);
+        Assert.Single(h.Problems);
+    }
+
+    [Fact]
+    public void AMissedResultOfAnUnknownMatch_IsReportedOnce()
+    {
+        var h = new Harness();
+
+        h.GameOver("old", missed: true);
+        h.GameOver("old", missed: true);
+
+        Assert.Equal("old", Assert.Single(h.Missed).MatchId);
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+    }
+
+    [Fact]
+    public void AResultSentAgainForAFinishedMatch_IsIgnored()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        h.GameOver();
+
+        h.Client.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+        h.Client.OnConnectionStateChanged(ConnectionState.Connected);
+        h.GameOver(missed: true);
+
+        // Idle, so nothing was asked for.
+        Assert.DoesNotContain(h.Sent, s => s.Type == MessageTypes.RequestState);
+        Assert.Empty(h.Missed);
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+    }
+
+    [Fact]
+    public void AGameOverOfAnUnknownMatchThatWasNotMissed_IsIgnored()
+    {
+        var h = new Harness();
+
+        h.GameOver("other");
+
+        Assert.Empty(h.Missed);
+        Assert.Empty(h.Problems);
     }
 
     [Fact]
@@ -495,6 +699,7 @@ public class MatchmakingClientTests
             Game = new OnlineGame(_router, Send, Problems.Add, () => 0);
             Client.MatchFound += Game.Begin;
             Client.MatchEnded += Ended.Add;
+            Client.MissedResult += Missed.Add;
 
             _connection = new ServerConnection(address, settings, token);
             _connection.Start();
@@ -507,6 +712,11 @@ public class MatchmakingClientTests
         public List<string> Problems { get; } = new();
 
         public List<MatchEndCause> Ended { get; } = new();
+
+        public List<GameOverPayload> Missed { get; } = new();
+
+        /// <summary>The type of every message received, in order.</summary>
+        public List<string> Received { get; } = new();
 
         /// <summary>How many times the connection was lost after being logged in.</summary>
         public int Drops { get; private set; }
@@ -527,13 +737,18 @@ public class MatchmakingClientTests
                     case NetworkEventKind.StateChanged:
                         bool wasConnected = Client.IsConnected;
                         Client.OnConnectionStateChanged(next.State);
+                        Game.OnConnectionStateChanged(next.State);
                         if (wasConnected && !Client.IsConnected) Drops++;
                         break;
 
                     case NetworkEventKind.MessageReceived:
+                        Received.Add(next.Message.Type);
                         _router.Dispatch(next.Message);
                         break;
                 }
+
+                // What the game's owner does whenever the match state may have changed.
+                _connection.KeepReconnecting = Client.WantsToKeepReconnecting;
             }
         }
 

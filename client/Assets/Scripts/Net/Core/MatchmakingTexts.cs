@@ -2,6 +2,7 @@
 #nullable disable
 
 using System;
+using Chess.Protocol.Messages;
 
 namespace ChessClient.Net
 {
@@ -59,15 +60,36 @@ namespace ChessClient.Net
             return match.IncrementSeconds > 0 ? $"{time} + {match.IncrementSeconds} s each" : time + " each";
         }
 
-        /// <summary>Why the last match ended.</summary>
+        /// <summary>Why the last match ended without a result.</summary>
         public static string MatchEnded(MatchEndCause cause)
         {
             switch (cause)
             {
-                case MatchEndCause.OpponentDisconnected: return "Your opponent disconnected.";
-                case MatchEndCause.ConnectionLost: return "Connection lost. The match ended.";
+                case MatchEndCause.ConnectionLost: return "Connection lost during the match.";
+                case MatchEndCause.NoLongerAvailable: return "The match is no longer available.";
                 default: return "The match ended.";
             }
+        }
+
+        /// <summary>
+        /// The result of a game that ended while the player was away, such as
+        /// "Your last game ended while you were away: White won (Abandonment)."
+        /// "game_over" does not say which color the player had, so it names the winner's color.
+        /// </summary>
+        public static string MissedResult(GameOverPayload over)
+        {
+            string result;
+            switch (over.Result)
+            {
+                case GameResults.White: result = "White won"; break;
+                case GameResults.Black: result = "Black won"; break;
+                case GameResults.Draw: result = "Draw"; break;
+                default: result = "It is over"; break;
+            }
+
+            string reason = OnlineGameTexts.Reason(over.Reason).Replace("\n", " ");
+            if (reason.Length > 0) result += " (" + reason + ")";
+            return "Your last game ended while you were away: " + result + ".";
         }
     }
 }
