@@ -207,6 +207,13 @@ namespace Chess.Protocol.Messages
 
         [JsonProperty("clocks", Required = Required.Always)]
         public ClocksPayload Clocks { get; set; }
+
+        /// <summary>
+        /// True when the game ended while this player was not connected, and the result is sent after
+        /// their next login. Left out otherwise.
+        /// </summary>
+        [JsonProperty("missed", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public bool Missed { get; set; }
     }
 
     public static class GameResults

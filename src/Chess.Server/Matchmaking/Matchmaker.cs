@@ -52,6 +52,9 @@ public sealed class Matchmaker
 
     // Both players of each match, by account.
     private readonly Dictionary<int, MatchRoom> _rooms = new();
+
+    // The result of each account's last game, if it could not be sent; it goes out after their next login.
+    private readonly Dictionary<int, GameOverPayload> _missedResults = new();
     private readonly MatchmakingQueue _queue;
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
@@ -195,8 +198,8 @@ public sealed class Matchmaker
             SendTo(opponent, MessageTypes.MoveApplied, null, applied);
             if (over != null)
             {
-                SendTo(seat, MessageTypes.GameOver, null, over);
-                SendTo(opponent, MessageTypes.GameOver, null, over);
+                SendResult(seat, over);
+                SendResult(opponent, over);
             }
 
             return true;
@@ -314,35 +317,53 @@ public sealed class Matchmaker
     /// the match yet, it gets "match_found" (resumed) and "match_state", then "opponent_disconnected"
     /// if the opponent is offline. A player who was offline is then back, and the opponent gets
     /// "opponent_reconnected".
+    /// A result the player missed, including one decided just now, then follows as "game_over" with "missed".
     /// </summary>
     public void Resume(ClientConnection connection)
     {
         lock (_lock)
         {
-            if (_stopping || connection.User is not { } user || !_rooms.TryGetValue(user.UserId, out MatchRoom? room))
+            if (_stopping || connection.User is not { } user)
             {
                 return;
             }
 
-            Seat seat = room.SeatOf(user.UserId);
-
-            // The match may have started after ClaimSeat, with the account's older connection, which was
-            // then closed. This connection is the account's newest (registrations run one at a time), so it takes the seat.
-            if (seat.Connection == null && !connection.IsClosing)
+            if (_rooms.TryGetValue(user.UserId, out MatchRoom? room))
             {
-                seat.Connection = connection;
-                seat.Ready = false;
-                _logger.LogInformation(
-                    "Match {MatchId}: user {UserId} is back.", room.Match.Id, user.UserId);
+                ResumeMatch(connection, user, room);
             }
 
-            if (seat.Connection != connection || seat.Ready || EndIfDue(room))
+            // Sent once. If the send is dropped, it is kept for the next login.
+            if (_missedResults.Remove(user.UserId, out GameOverPayload? missed)
+                && !Send(connection, MessageTypes.GameOver, null, missed))
             {
-                return;
+                _missedResults.TryAdd(user.UserId, missed);
             }
-
-            Introduce(room, seat, resumed: true);
         }
+    }
+
+    // Called with the lock held, from Resume.
+    private void ResumeMatch(ClientConnection connection, AuthenticatedUser user, MatchRoom room)
+    {
+        Seat seat = room.SeatOf(user.UserId);
+
+        // The match may have started after ClaimSeat, with the account's older connection, which was
+        // then closed. This connection is the account's newest (registrations run one at a time), so it takes the seat.
+        if (seat.Connection == null && !connection.IsClosing)
+        {
+            seat.Connection = connection;
+            seat.Ready = false;
+            _logger.LogInformation(
+                "Match {MatchId}: user {UserId} is back.", room.Match.Id, user.UserId);
+        }
+
+        // A game decided meanwhile is kept as a missed result, which Resume sends next.
+        if (seat.Connection != connection || seat.Ready || EndIfDue(room))
+        {
+            return;
+        }
+
+        Introduce(room, seat, resumed: true);
     }
 
     /// <summary>
@@ -570,8 +591,30 @@ public sealed class Matchmaker
         GameOverPayload over = room.Match.Result()!;
         End(room);
         LogResult(over);
-        SendTo(room.White, MessageTypes.GameOver, null, over);
-        SendTo(room.Black, MessageTypes.GameOver, null, over);
+        SendResult(room.White, over);
+        SendResult(room.Black, over);
+    }
+
+    // Called with the lock held. Sends "game_over" to the seat, or keeps it, marked as missed, for the
+    // player's next login if they are offline or the send was dropped. It replaces an older missed result.
+    private void SendResult(Seat seat, GameOverPayload over)
+    {
+        if (SendTo(seat, MessageTypes.GameOver, null, over))
+        {
+            return;
+        }
+
+        _missedResults[seat.UserId] = new GameOverPayload
+        {
+            MatchId = over.MatchId,
+            Result = over.Result,
+            Reason = over.Reason,
+            Clocks = over.Clocks,
+            Missed = true
+        };
+        _logger.LogInformation(
+            "Match {MatchId}: user {UserId} will be told the result after their next login.",
+            over.MatchId, seat.UserId);
     }
 
     private void LogResult(GameOverPayload over)
@@ -733,16 +776,11 @@ public sealed class Matchmaker
     // A duration in the time provider's timestamp units.
     private long Timestamps(TimeSpan duration) => duration.Ticks * _time.TimestampFrequency / TimeSpan.TicksPerSecond;
 
-    // Only to a seat whose connection knows the match.
-    private static void SendTo(Seat seat, string type, string? requestId, object payload)
-    {
-        if (seat.Ready && seat.Connection is { } connection)
-        {
-            Send(connection, type, requestId, payload);
-        }
-    }
+    // Only to a seat whose connection knows the match. Returns false if nothing was queued.
+    private static bool SendTo(Seat seat, string type, string? requestId, object payload) =>
+        seat.Ready && seat.Connection is { } connection && Send(connection, type, requestId, payload);
 
-    private static void Send(ClientConnection receiver, string type, string? requestId, object payload) =>
+    private static bool Send(ClientConnection receiver, string type, string? requestId, object payload) =>
         receiver.Send(ProtocolCodec.Encode(type, requestId, payload));
 
     private static void SendQueueStatus(ClientConnection connection, string? requestId, bool searching) =>

@@ -76,6 +76,7 @@ public class DisconnectTests
         Assert.Equal(GameResults.Black, over.Result);
         Assert.Equal(GameOverReasons.Abandonment, over.Reason);
         Assert.Equal(game.MatchId, over.MatchId);
+        Assert.False(over.Missed);
         Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
     }
 
@@ -258,7 +259,12 @@ public class DisconnectTests
 
         game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
 
-        // Nothing about the old match: the player is free to search.
+        // Only the result they missed: the player is free to search.
+        GameOverPayload missed = await ReadAsync<GameOverPayload>(game.White, MessageTypes.GameOver);
+        Assert.True(missed.Missed);
+        Assert.Equal(game.MatchId, missed.MatchId);
+        Assert.Equal(GameResults.Black, missed.Result);
+        Assert.Equal(GameOverReasons.Abandonment, missed.Reason);
         await game.White.AssertAnswersPingAsync();
         await game.White.SendTextAsync(ProtocolCodec.Encode(MessageTypes.QueueJoin, "q"));
         QueueStatusPayload status = await ReadAsync<QueueStatusPayload>(game.White, MessageTypes.QueueStatus);
@@ -525,11 +531,148 @@ public class DisconnectTests
         game.Time.AdvanceWithoutTimers(BothLimit + TimeSpan.FromSeconds(1));
         game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
 
+        // The game ends during the login, so the result comes as a missed one.
+        GameOverPayload missed = await ReadAsync<GameOverPayload>(game.White, MessageTypes.GameOver);
+        Assert.True(missed.Missed);
+        Assert.Equal(GameOverReasons.BothDisconnected, missed.Reason);
         await game.White.AssertAnswersPingAsync();
         GameOverPayload over = Assert.Single(game.Results);
         Assert.Equal(GameOverReasons.BothDisconnected, over.Reason);
         AssertClockAt(over.Clocks.White, 300_000, 10_000);
         Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    // ---- Results missed while offline ----
+
+    [Fact]
+    public async Task AMissedResult_IsSentOnceAfterLogin()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.White);
+        await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+        game.Time.Advance(Limit);
+        await AssertGameOverAsync(game.Black, GameResults.Black, GameOverReasons.Abandonment);
+
+        using (ClientWebSocket first = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken))
+        {
+            Assert.True((await ReadAsync<GameOverPayload>(first, MessageTypes.GameOver)).Missed);
+            await first.SendTextAsync(ProtocolCodec.Encode(MessageTypes.Ping, "p"));
+            await ReadAsync<object>(first, MessageTypes.Pong);
+            using var timeout = TestClient.Timeout();
+            await first.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
+        }
+
+        // The next login gets nothing.
+        game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
+        await game.White.AssertAnswersPingAsync();
+    }
+
+    [Fact]
+    public async Task ALoggedOutPlayer_GetsTheResultAfterLoggingInAgain()
+    {
+        await using Game game = await StartAsync();
+        await game.Server.LogOutAsync(game.WhiteToken);
+        await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+        await game.Black.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Resign, "r", new MatchActionPayload { MatchId = game.MatchId }));
+        await AssertGameOverAsync(game.Black, GameResults.White, GameOverReasons.Resignation);
+
+        // A new login, since the old session has ended.
+        using ClientWebSocket white = await game.Server.ConnectAuthenticatedAsync(
+            await game.Server.CreateSessionAsync("White"));
+
+        GameOverPayload missed = await ReadAsync<GameOverPayload>(white, MessageTypes.GameOver);
+        Assert.True(missed.Missed);
+        Assert.Equal(GameResults.White, missed.Result);
+    }
+
+    [Fact]
+    public async Task ADrawWhileBothWereOffline_IsSentToBothWhenTheyReturn()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.White);
+        await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+        await DisconnectBothAsync(game, game.Black);
+        game.Time.Advance(BothLimit);
+
+        foreach (string token in new[] { game.WhiteToken, game.BlackToken })
+        {
+            using ClientWebSocket player = await game.Server.ConnectAuthenticatedAsync(token);
+            GameOverPayload missed = await ReadAsync<GameOverPayload>(player, MessageTypes.GameOver);
+            Assert.True(missed.Missed);
+            Assert.Equal(GameResults.Draw, missed.Result);
+            Assert.Equal(GameOverReasons.BothDisconnected, missed.Reason);
+        }
+    }
+
+    [Fact]
+    public async Task ATimeoutWhileOffline_IsSentAfterLogin()
+    {
+        await using Game game = await StartAsync(initialSeconds: "30");
+        await DisconnectAsync(game.White);
+        await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+        game.Time.Advance(TimeSpan.FromSeconds(40));
+        await AssertGameOverAsync(game.Black, GameResults.Black, GameOverReasons.Timeout);
+
+        game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
+
+        GameOverPayload missed = await ReadAsync<GameOverPayload>(game.White, MessageTypes.GameOver);
+        Assert.True(missed.Missed);
+        Assert.Equal(GameOverReasons.Timeout, missed.Reason);
+        Assert.Equal(0, missed.Clocks.White.MsLeft);
+    }
+
+    [Fact]
+    public async Task AResignationWhileOffline_IsSentAfterLogin()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.Black);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+        await game.White.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Resign, "r", new MatchActionPayload { MatchId = game.MatchId }));
+        await AssertGameOverAsync(game.White, GameResults.Black, GameOverReasons.Resignation);
+
+        game.Black = await game.Server.ConnectAuthenticatedAsync(game.BlackToken);
+
+        GameOverPayload missed = await ReadAsync<GameOverPayload>(game.Black, MessageTypes.GameOver);
+        Assert.True(missed.Missed);
+        Assert.Equal(GameResults.Black, missed.Result);
+        Assert.Equal(GameOverReasons.Resignation, missed.Reason);
+    }
+
+    [Fact]
+    public async Task ACheckmateWhileOffline_IsSentAfterLogin()
+    {
+        // White mates with Rh8.
+        await using Game game = await StartAsync(startFen: "k7/8/1K6/8/8/8/8/7R w - - 0 1");
+        await DisconnectAsync(game.Black);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+        await MoveAsync(game.White, game.MatchId, "h1", "h8");
+        await ReadAsync<MoveAppliedPayload>(game.White, MessageTypes.MoveApplied);
+        await AssertGameOverAsync(game.White, GameResults.White, GameOverReasons.Checkmate);
+
+        game.Black = await game.Server.ConnectAuthenticatedAsync(game.BlackToken);
+
+        GameOverPayload missed = await ReadAsync<GameOverPayload>(game.Black, MessageTypes.GameOver);
+        Assert.True(missed.Missed);
+        Assert.Equal(GameOverReasons.Checkmate, missed.Reason);
+    }
+
+    [Fact]
+    public async Task AReconnectingClientAskingForItsMatch_GetsTheResultAndThenNoMatch()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.White);
+        await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+        game.Time.Advance(Limit);
+
+        // The client sends its request right after "auth_ok", without waiting for anything else.
+        game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
+        await game.White.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.RequestState, "st", new RequestStatePayload { MatchId = game.MatchId }));
+
+        Assert.True((await ReadAsync<GameOverPayload>(game.White, MessageTypes.GameOver)).Missed);
+        await AssertErrorAsync(game.White, "st", ErrorCodes.NoMatch);
     }
 
     private static void AssertClockAt(PlayerClockPayload clock, long msLeft, long graceMsLeft)
@@ -563,7 +706,7 @@ public class DisconnectTests
         await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
     }
 
-    private static async Task<Game> StartAsync(string? initialSeconds = null)
+    private static async Task<Game> StartAsync(string? initialSeconds = null, string? startFen = null)
     {
         var time = new FakeTime();
         RunningServer server = await RunningServer.StartAsync(configureServices: services =>
@@ -571,7 +714,7 @@ public class DisconnectTests
             services.AddSingleton<IMatchRandom>(new FirstIsWhite());
             services.AddSingleton<TimeProvider>(time);
             // Added last, so it replaces the server's own settings.
-            services.AddSingleton(MatchSettings.Create(null, isDevelopment: true, initialSeconds));
+            services.AddSingleton(MatchSettings.Create(startFen, isDevelopment: true, initialSeconds));
         });
         var game = new Game(
             server, time, await server.CreateSessionAsync("White"), await server.CreateSessionAsync("Black"));

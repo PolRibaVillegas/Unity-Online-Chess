@@ -40,7 +40,7 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen`, `status` (`ongoing`) and `clocks`, all required, plus `drawOfferBy` while an offer is pending and `disconnectMsLeft` while a player is offline |
 | `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion), `fen` and `clocks` |
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
-| `game_over` | Server to client | `matchId`, `result`, `reason` and `clocks`, see [Game](#game) |
+| `game_over` | Server to client | `matchId`, `result`, `reason` and `clocks`, see [Game](#game), plus `missed`: true for a result sent after a login, left out otherwise |
 
 Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`.
 
@@ -83,8 +83,11 @@ A match belongs to the two accounts, not to their connections.
 - No player sees the clocks stopped for long: they run again as soon as the returning player has been sent the match.
 - **A newer login of the same account** (code 4001 for the older connection) takes over the seat at once. The new connection gets `match_found` with `resumed` true and `match_state` after its `auth_ok`. The opponent is told nothing, and no timer starts. Anything the older connection sends after that is ignored.
 - While the server is stopping, nobody is told about disconnections, and the matches are dropped.
+- **A result the player missed:** a player who is not sent the `game_over` of their game gets it after their next login, with `missed` true. This covers a game that ended while they were offline, including a `both_disconnected` draw, which both players get this way. It also covers a game that ended between a new login and its `match_found`, and a send that the server dropped. The missed `game_over` comes right after `auth_ok`, before the reply to any later message.
+  - It is sent once. The server keeps at most one per account, a newer one replacing the older, with no time limit, and loses them when it restarts.
+  - A client that sends `request_state` for its old match right after `auth_ok` gets the missed `game_over` first, then the `no_match` error.
+  - A `game_over` that was queued but lost because the connection broke before it went out is not sent again. The most likely case is a broken connection that the server has not noticed yet (up to 15 seconds) when the game ends: a new login that replaces it does not get the result.
 - Not yet handled:
-  - A player who is not told the result of a game that ended while they were offline, or in the moment between a new login and its `match_found` (Phase 7 step 3).
   - The client: it does not handle `opponent_disconnected`, `opponent_reconnected` or a resumed `match_found` yet, and still ends the match when its connection is lost (Phase 7 step 4).
 
 ## Game
@@ -99,7 +102,7 @@ The server holds the position and decides every move. Squares are lowercase name
 - `request_state` is answered with `match_state`, which copies the `id`.
 - `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history.
 
-When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. When the time runs out, they get `game_over` alone. The match is removed at once, and both players can join the queue again. Only players who are connected get these messages.
+When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. When the time runs out, they get `game_over` alone. The match is removed at once, and both players can join the queue again. A player who is not connected gets the `game_over` after their next login (see [Disconnection](#disconnection)).
 
 | `result` | `reason` |
 |---|---|
