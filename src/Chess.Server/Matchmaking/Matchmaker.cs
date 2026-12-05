@@ -45,6 +45,9 @@ public sealed class Matchmaker
     /// <summary>How long a disconnected player has to come back before the other player wins.</summary>
     public static readonly TimeSpan DisconnectLimit = TimeSpan.FromSeconds(60);
 
+    /// <summary>How long both players can be offline at once before the game is a draw.</summary>
+    public static readonly TimeSpan BothOfflineLimit = TimeSpan.FromSeconds(30);
+
     private readonly object _lock = new();
 
     // Both players of each match, by account.
@@ -81,6 +84,12 @@ public sealed class Matchmaker
             logger.LogWarning("Every match uses the test time of {Seconds} seconds.", settings.InitialSeconds);
         }
     }
+
+    /// <summary>
+    /// Raised once for each match that ends with a result, also when no player is connected to receive it.
+    /// It runs while the matchmaker's lock is held: a handler must be quick and must not call the matchmaker.
+    /// </summary>
+    public event Action<GameOverPayload>? ResultDecided;
 
     /// <summary>Number of matches in progress, including those with a player offline.</summary>
     public int ActiveMatchCount
@@ -381,26 +390,47 @@ public sealed class Matchmaker
             seat.Connection = null;
             seat.Ready = false;
 
+            // One reading of the time, so that nothing can run out between the check and the pause below.
+            long now = _time.GetTimestamp();
+
             // A game already decided by time is reported as such.
-            if (EndIfDue(room))
+            if (EndIfDue(room, now))
             {
                 return;
             }
 
-            // A player whose new connection failed before getting the match was still counting down,
+            // A player whose new connection failed before getting the match was still offline,
             // and the opponent was never told they were back.
-            if (seat.OfflineSince != null)
+            if (seat.IsOffline)
             {
                 return;
             }
 
-            seat.OfflineSince = _time.GetTimestamp();
+            Seat opponent = room.OpponentOf(seat);
+            seat.OfflineLeft = DisconnectLimit;
+
+            if (!opponent.IsOffline)
+            {
+                seat.OfflineSince = now;
+                _logger.LogInformation(
+                    "Match {MatchId}: user {UserId} disconnected and has {Seconds} seconds to return.",
+                    room.Match.Id, user.UserId, DisconnectLimit.TotalSeconds);
+                Schedule(room);
+                SendTo(opponent, MessageTypes.OpponentDisconnected, null,
+                    new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = Milliseconds(DisconnectLimit) });
+                return;
+            }
+
+            // Both are offline now: the clocks and both disconnect timers stop, and the draw timer starts.
+            // Nobody is connected to be told.
+            opponent.OfflineLeft = OfflineLeft(opponent, now);
+            opponent.OfflineSince = null;
+            room.Match.Pause(now);
+            room.BothOfflineSince = now;
             _logger.LogInformation(
-                "Match {MatchId}: user {UserId} disconnected and has {Seconds} seconds to return.",
-                room.Match.Id, user.UserId, DisconnectLimit.TotalSeconds);
+                "Match {MatchId}: both players are offline. It is a draw unless one returns within {Seconds} seconds.",
+                room.Match.Id, BothOfflineLimit.TotalSeconds);
             Schedule(room);
-            SendTo(room.OpponentOf(seat), MessageTypes.OpponentDisconnected, null,
-                new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = Milliseconds(DisconnectLimit) });
         }
     }
 
@@ -446,21 +476,32 @@ public sealed class Matchmaker
 
         // Read now: if telling the opponent below fails, their connection ends, and that already
         // sends this player "opponent_disconnected".
-        bool opponentWasOffline = opponent.OfflineSince != null;
+        bool opponentWasOffline = opponent.IsOffline;
 
-        if (seat.OfflineSince != null)
+        if (seat.IsOffline)
         {
+            seat.OfflineLeft = null;
             seat.OfflineSince = null;
+
+            // Back from both being offline: the clocks and the opponent's timer go on from where they stopped.
+            if (room.BothOfflineSince != null)
+            {
+                long now = _time.GetTimestamp();
+                room.BothOfflineSince = null;
+                room.Match.Resume(now);
+                opponent.OfflineSince = now;
+            }
+
             _logger.LogInformation("Match {MatchId}: user {UserId} has returned.", room.Match.Id, seat.UserId);
             Schedule(room);
             SendTo(opponent, MessageTypes.OpponentReconnected, null,
                 new OpponentReconnectedPayload { MatchId = room.Match.Id });
         }
 
-        if (opponentWasOffline && opponent.OfflineSince is long since)
+        if (opponentWasOffline && opponent.IsOffline)
         {
             SendTo(seat, MessageTypes.OpponentDisconnected, null,
-                new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = OfflineMsLeft(since) });
+                new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = OfflineMsLeft(opponent) });
         }
     }
 
@@ -471,18 +512,33 @@ public sealed class Matchmaker
         SendTo(room.OpponentOf(sender), type, null, payload);
     }
 
-    // Called with the lock held. Ends the game if it has been decided by a disconnect timer or a clock
-    // that ran out, whichever came first, and returns true if so.
-    private bool EndIfDue(MatchRoom room)
+    // Called with the lock held. Ends the game if it has been decided by the both-offline timer, a
+    // disconnect timer or a clock that ran out, whichever came first, and returns true if so.
+    private bool EndIfDue(MatchRoom room) => EndIfDue(room, _time.GetTimestamp());
+
+    private bool EndIfDue(MatchRoom room, long now)
     {
-        long now = _time.GetTimestamp();
+
+        // While both are offline, nothing else runs.
+        if (room.BothOfflineSince is long bothSince)
+        {
+            long drawAt = bothSince + Timestamps(BothOfflineLimit);
+            if (drawAt > now || room.Match.EndBothDisconnected(drawAt) != ActionVerdict.GameEnded)
+            {
+                return false;
+            }
+
+            Finish(room);
+            return true;
+        }
+
         Seat? leaver = null;
         long leaverDeadline = long.MaxValue;
         foreach (Seat seat in room.Seats)
         {
-            if (seat.OfflineSince is long since)
+            if (seat.OfflineSince is long since && seat.OfflineLeft is TimeSpan left)
             {
-                long deadline = since + Timestamps(DisconnectLimit);
+                long deadline = since + Timestamps(left);
                 if (deadline <= now && deadline < leaverDeadline)
                 {
                     leaver = seat;
@@ -499,7 +555,7 @@ public sealed class Matchmaker
             return true;
         }
 
-        if (!room.Match.CheckFlag())
+        if (!room.Match.CheckFlag(now))
         {
             return false;
         }
@@ -518,20 +574,37 @@ public sealed class Matchmaker
         SendTo(room.Black, MessageTypes.GameOver, null, over);
     }
 
-    private void LogResult(GameOverPayload over) =>
+    private void LogResult(GameOverPayload over)
+    {
         _logger.LogInformation(
             "Match {MatchId} result: {Result} ({Reason}).", over.MatchId, over.Result, over.Reason);
+        try
+        {
+            ResultDecided?.Invoke(over);
+        }
+        catch (Exception exception)
+        {
+            // A failing handler must not stop the players from being told.
+            _logger.LogError(exception, "A handler of ResultDecided failed.");
+        }
+    }
 
     // Called with the lock held. Sets the timer to the next flag fall or disconnect deadline.
     private void Schedule(MatchRoom room)
     {
         TimeSpan? next = room.Match.TimeUntilFlag();
         long now = _time.GetTimestamp();
+        if (room.BothOfflineSince is long bothSince)
+        {
+            // The clocks and the disconnect timers are paused.
+            next = BothOfflineLimit - _time.GetElapsedTime(bothSince, now);
+        }
+
         foreach (Seat seat in room.Seats)
         {
-            if (seat.OfflineSince is long since)
+            if (seat.OfflineSince != null)
             {
-                TimeSpan left = DisconnectLimit - _time.GetElapsedTime(since, now);
+                TimeSpan left = OfflineLeft(seat, now);
                 if (next == null || left < next)
                 {
                     next = left;
@@ -630,8 +703,8 @@ public sealed class Matchmaker
     private MatchStatePayload StateFor(MatchRoom room, Seat? receiver = null)
     {
         MatchStatePayload state = room.Match.State();
-        long? white = room.White != receiver && room.White.OfflineSince is long w ? OfflineMsLeft(w) : null;
-        long? black = room.Black != receiver && room.Black.OfflineSince is long b ? OfflineMsLeft(b) : null;
+        long? white = room.White != receiver && room.White.IsOffline ? OfflineMsLeft(room.White) : null;
+        long? black = room.Black != receiver && room.Black.IsOffline ? OfflineMsLeft(room.Black) : null;
         if (white != null || black != null)
         {
             state.DisconnectMsLeft = new DisconnectTimersPayload { White = white, Black = black };
@@ -640,11 +713,19 @@ public sealed class Matchmaker
         return state;
     }
 
-    private long OfflineMsLeft(long since)
+    // What an offline player has left to return, never below zero. A paused timer does not go down.
+    private TimeSpan OfflineLeft(Seat seat, long now)
     {
-        TimeSpan left = DisconnectLimit - _time.GetElapsedTime(since);
-        return Milliseconds(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+        TimeSpan left = seat.OfflineLeft ?? TimeSpan.Zero;
+        if (seat.OfflineSince is long since)
+        {
+            left -= _time.GetElapsedTime(since, now);
+        }
+
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
+
+    private long OfflineMsLeft(Seat seat) => Milliseconds(OfflineLeft(seat, _time.GetTimestamp()));
 
     // Rounded up, so that 0 means no time at all, like the clocks.
     private static long Milliseconds(TimeSpan time) => (long)Math.Ceiling(time.TotalMilliseconds);

@@ -52,6 +52,9 @@ public sealed class Match
     private long _turnStarted;
     private PlayerColor? _flagged;
 
+    // True while both players are offline: no clock runs.
+    private bool _paused;
+
     // How the players ended the game (resignation or agreement), which the rules know nothing about.
     private (string Result, string Reason)? _ending;
 
@@ -91,14 +94,15 @@ public sealed class Match
     /// </summary>
     public bool CheckFlag() => CheckFlag(_time.GetTimestamp());
 
-    private bool CheckFlag(long now)
+    /// <summary>The same, judged at this timestamp of the match's time provider, no later than now.</summary>
+    public bool CheckFlag(long now)
     {
         if (_flagged != null)
         {
             return true;
         }
 
-        if (_ending != null || _game.IsOver)
+        if (_ending != null || _game.IsOver || _paused)
         {
             return false;
         }
@@ -115,10 +119,10 @@ public sealed class Match
         return true;
     }
 
-    /// <summary>How long until the side to move runs out of time, or null if the game is over.</summary>
+    /// <summary>How long until the side to move runs out of time, or null if the game is over or the clocks are paused.</summary>
     public TimeSpan? TimeUntilFlag()
     {
-        if (IsOver)
+        if (IsOver || _paused)
         {
             return null;
         }
@@ -142,7 +146,7 @@ public sealed class Match
     {
         TimeSpan remaining = _remaining[(int)color];
         TimeSpan grace = _grace[(int)color];
-        if (!IsOver && color == _game.SideToMove)
+        if (!IsOver && !_paused && color == _game.SideToMove)
         {
             (remaining, grace) = After(_time.GetElapsedTime(_turnStarted, now), remaining, grace);
         }
@@ -179,7 +183,8 @@ public sealed class Match
             return MoveVerdict.TimeUp;
         }
 
-        if (_ending != null)
+        // Nobody is connected to play while the clocks are paused; refused all the same.
+        if (_ending != null || _paused)
         {
             return MoveVerdict.Illegal;
         }
@@ -356,12 +361,64 @@ public sealed class Match
         return ActionVerdict.GameEnded;
     }
 
-    // Stops the clocks where they are and records how the game ended.
-    private void End(string result, string reason, long now)
+    /// <summary>
+    /// Stops both clocks, with the grace, because both players are offline. What the side to move has used
+    /// until then is charged. Does nothing if the game is over or the clocks are already paused.
+    /// </summary>
+    /// <param name="at">A timestamp of this match's time provider, no later than now.</param>
+    public void Pause(long at)
+    {
+        if (IsOver || _paused)
+        {
+            return;
+        }
+
+        Charge(at);
+        _paused = true;
+    }
+
+    /// <summary>Starts the clock of the side to move again, from where it was paused.</summary>
+    public void Resume(long at)
+    {
+        if (!_paused)
+        {
+            return;
+        }
+
+        _paused = false;
+        _turnStarted = at;
+    }
+
+    /// <summary>Ends the game as a draw because both players stayed offline. The clocks must be paused.</summary>
+    public ActionVerdict EndBothDisconnected(long at)
+    {
+        if (IsOver)
+        {
+            return ActionVerdict.NoOffer;
+        }
+
+        End(GameResults.Draw, GameOverReasons.BothDisconnected, at);
+        return ActionVerdict.GameEnded;
+    }
+
+    // Takes the time used since the turn started (or the clocks resumed) off the side to move.
+    private void Charge(long at)
     {
         int side = (int)_game.SideToMove;
         (_remaining[side], _grace[side]) = After(
-            _time.GetElapsedTime(_turnStarted, now), _remaining[side], _grace[side]);
+            _time.GetElapsedTime(_turnStarted, at), _remaining[side], _grace[side]);
+        _turnStarted = at;
+    }
+
+    // Stops the clocks where they are and records how the game ended.
+    private void End(string result, string reason, long now)
+    {
+        // Paused clocks have already been charged.
+        if (!_paused)
+        {
+            Charge(now);
+        }
+
         _drawOfferBy = null;
         _ending = (result, reason);
     }

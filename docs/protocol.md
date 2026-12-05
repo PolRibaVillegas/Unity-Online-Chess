@@ -77,10 +77,13 @@ A match belongs to the two accounts, not to their connections.
 - If the timer runs out, the opponent wins and gets `game_over` with `abandonment`. As with a timeout, if the opponent cannot possibly checkmate, it is a draw with `abandonment_insufficient_material`. If a clock had run out before that, the game ends on time instead. When the server notices late, it judges what happened first.
 - If a player's own send fails, the opponent can get `opponent_disconnected` just before the `move_applied` of that player's last move.
 - `match_state` has `disconnectMsLeft` while a player is offline: `white` and `black`, each present only for an offline player, with the time they have left to return. A returning player's own timer is not in the `match_state` they get.
+- **Both players offline** (the second one leaves while the first is still away, or both leave at once): both clocks stop, with any grace, and so do both disconnect timers. A **30-second** timer starts; if neither player returns, the game is a draw with `both_disconnected`. Nothing else can end the game meanwhile.
+- When one of them returns, the 30-second timer is cancelled, the clocks run again from where they stopped, and the other player's disconnect timer goes on from what it had left. The returning player gets `opponent_disconnected` with that time. Each time both are offline again, a new 30 seconds starts.
+- The clocks stop when the server notices the second disconnection, which for a pulled cable can be up to 15 seconds late. Until then the clock of the side to move keeps running.
+- No player sees the clocks stopped for long: they run again as soon as the returning player has been sent the match.
 - **A newer login of the same account** (code 4001 for the older connection) takes over the seat at once. The new connection gets `match_found` with `resumed` true and `match_state` after its `auth_ok`. The opponent is told nothing, and no timer starts. Anything the older connection sends after that is ignored.
 - While the server is stopping, nobody is told about disconnections, and the matches are dropped.
 - Not yet handled:
-  - Both players offline at the same time (Phase 7 step 2).
   - A player who is not told the result of a game that ended while they were offline, or in the moment between a new login and its `match_found` (Phase 7 step 3).
   - The client: it does not handle `opponent_disconnected`, `opponent_reconnected` or a resumed `match_found` yet, and still ends the match when its connection is lost (Phase 7 step 4).
 
@@ -108,6 +111,7 @@ When a move ends the game, both players get `move_applied` and then `game_over`,
 | `draw` | `draw_agreement` |
 | `white` or `black` (the winner) | `abandonment`: the opponent stayed offline for 60 seconds |
 | `draw` | `abandonment_insufficient_material`: the same, but the player who stayed cannot possibly checkmate |
+| `draw` | `both_disconnected`: both players were offline for 30 seconds |
 
 The repetition and 50-move draws are applied by the server; no player has to claim them.
 

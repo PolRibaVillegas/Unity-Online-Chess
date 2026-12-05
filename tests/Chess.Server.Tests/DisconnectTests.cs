@@ -44,6 +44,9 @@ public class DisconnectTests
 
         public string MatchId { get; set; } = "";
 
+        /// <summary>Every result the server decided, also those nobody was connected to receive.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<GameOverPayload> Results { get; } = new();
+
         public async ValueTask DisposeAsync()
         {
             White.Dispose();
@@ -356,6 +359,210 @@ public class DisconnectTests
         Assert.Equal(MatchColors.White, state.DrawOfferBy);
     }
 
+    // ---- Both players offline ----
+
+    private static readonly TimeSpan BothLimit = Matchmaker.BothOfflineLimit;
+
+    [Fact]
+    public async Task BothPlayersOffline_IsADrawAfter30Seconds()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.White);
+        await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+        game.Time.Advance(TimeSpan.FromSeconds(50));
+
+        await DisconnectBothAsync(game, game.Black);
+
+        // White had 10 s of their 60 s left, but that timer is paused too.
+        game.Time.Advance(BothLimit - OneMs);
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+        Assert.Empty(game.Results);
+
+        game.Time.Advance(OneMs);
+        GameOverPayload over = Assert.Single(game.Results);
+        Assert.Equal(GameResults.Draw, over.Result);
+        Assert.Equal(GameOverReasons.BothDisconnected, over.Reason);
+        Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    [Fact]
+    public async Task BothPlayersDisconnectingAtTheSameTime_IsADrawAfter30Seconds()
+    {
+        await using Game game = await StartAsync();
+
+        game.White.Abort();
+        game.Black.Abort();
+        await WaitForNoConnectionsAsync(game);
+
+        game.Time.Advance(BothLimit - OneMs);
+        Assert.Empty(game.Results);
+        game.Time.Advance(OneMs);
+        Assert.Equal(GameOverReasons.BothDisconnected, Assert.Single(game.Results).Reason);
+    }
+
+    [Fact]
+    public async Task WhileBothAreOffline_TheClocksStop()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.White);
+        await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+
+        // White, to move, uses their 10 s of grace and 5 s of main time.
+        game.Time.Advance(TimeSpan.FromSeconds(15));
+        await DisconnectBothAsync(game, game.Black);
+        game.Time.Advance(TimeSpan.FromSeconds(25));
+
+        game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
+        await ReadAsync<MatchFoundPayload>(game.White, MessageTypes.MatchFound);
+        MatchStatePayload state = await ReadAsync<MatchStatePayload>(game.White, MessageTypes.MatchState);
+        Assert.Equal(295_000, state.Clocks.White.MsLeft);
+        Assert.Equal(0, state.Clocks.White.GraceMsLeft);
+        Assert.Equal(300_000, state.Clocks.Black.MsLeft);
+        Assert.Equal(10_000, state.Clocks.Black.GraceMsLeft);
+
+        // Black's timer had not run at all: it starts now, from 60 s.
+        Assert.Equal(60_000, state.DisconnectMsLeft!.Black);
+        OpponentDisconnectedPayload black =
+            await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+        Assert.Equal(60_000, black.MsLeft);
+
+        // White's clock runs again.
+        game.Time.Advance(TimeSpan.FromSeconds(5));
+        await game.White.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.RequestState, "st", new RequestStatePayload { MatchId = game.MatchId }));
+        state = await ReadAsync<MatchStatePayload>(game.White, MessageTypes.MatchState);
+        Assert.Equal(290_000, state.Clocks.White.MsLeft);
+        Assert.Equal(55_000, state.DisconnectMsLeft!.Black);
+    }
+
+    [Fact]
+    public async Task AfterOneReturns_TheOtherTimerContinuesFromWhatWasLeft()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.Black);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+        game.Time.Advance(TimeSpan.FromSeconds(20));
+        await DisconnectBothAsync(game, game.White);
+        game.Time.Advance(TimeSpan.FromSeconds(10));
+
+        game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
+        await ReadAsync<MatchFoundPayload>(game.White, MessageTypes.MatchFound);
+        await ReadAsync<MatchStatePayload>(game.White, MessageTypes.MatchState);
+
+        // Black used 20 of their 60 s before both were offline.
+        OpponentDisconnectedPayload black =
+            await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+        Assert.Equal(40_000, black.MsLeft);
+
+        // The draw timer has stopped, and Black loses when their 40 s run out.
+        game.Time.Advance(TimeSpan.FromSeconds(40) - OneMs);
+        await game.White.AssertAnswersPingAsync();
+        game.Time.Advance(OneMs);
+        await AssertGameOverAsync(game.White, GameResults.White, GameOverReasons.Abandonment);
+    }
+
+    [Fact]
+    public async Task BothOfflineAgain_StartsAFresh30Seconds()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.Black);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+        await DisconnectBothAsync(game, game.White);
+        game.Time.Advance(TimeSpan.FromSeconds(20));
+
+        await ReturnWhileOpponentOfflineAsync(game);
+        game.Time.Advance(TimeSpan.FromSeconds(5));
+        await DisconnectBothAsync(game, game.White);
+
+        game.Time.Advance(BothLimit - OneMs);
+        Assert.Empty(game.Results);
+        game.Time.Advance(OneMs);
+        Assert.Equal(GameOverReasons.BothDisconnected, Assert.Single(game.Results).Reason);
+    }
+
+    [Fact]
+    public async Task TheSecondDisconnectionNoticedAfterTheFirstTimerRanOut_IsAnAbandonment()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.Black);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+
+        // Black's 60 s run out, but the timer is late; then White's connection ends.
+        game.Time.AdvanceWithoutTimers(Limit + TimeSpan.FromSeconds(1));
+        await DisconnectBothAsync(game, game.White);
+
+        GameOverPayload over = Assert.Single(game.Results);
+        Assert.Equal(GameResults.White, over.Result);
+        Assert.Equal(GameOverReasons.Abandonment, over.Reason);
+        Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    [Fact]
+    public async Task TheSecondDisconnectionNoticedAfterAFlagFell_IsATimeout()
+    {
+        // White, to move, has 30 s plus 10 s of grace.
+        await using Game game = await StartAsync(initialSeconds: "30");
+        await DisconnectAsync(game.Black);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+
+        game.Time.AdvanceWithoutTimers(TimeSpan.FromSeconds(45));
+        await DisconnectBothAsync(game, game.White);
+
+        GameOverPayload over = Assert.Single(game.Results);
+        Assert.Equal(GameResults.Black, over.Result);
+        Assert.Equal(GameOverReasons.Timeout, over.Reason);
+    }
+
+    [Fact]
+    public async Task ReturningAfterALateDrawTimer_FindsTheGameDrawn()
+    {
+        await using Game game = await StartAsync();
+        await DisconnectAsync(game.Black);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+        await DisconnectBothAsync(game, game.White);
+
+        // The 30 s have passed, but the timer is late: the login decides first.
+        game.Time.AdvanceWithoutTimers(BothLimit + TimeSpan.FromSeconds(1));
+        game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
+
+        await game.White.AssertAnswersPingAsync();
+        GameOverPayload over = Assert.Single(game.Results);
+        Assert.Equal(GameOverReasons.BothDisconnected, over.Reason);
+        AssertClockAt(over.Clocks.White, 300_000, 10_000);
+        Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    private static void AssertClockAt(PlayerClockPayload clock, long msLeft, long graceMsLeft)
+    {
+        Assert.Equal(msLeft, clock.MsLeft);
+        Assert.Equal(graceMsLeft, clock.GraceMsLeft);
+    }
+
+    // Ends the second player's connection while the first is already offline, and waits for the server.
+    private static async Task DisconnectBothAsync(Game game, ClientWebSocket second)
+    {
+        await DisconnectAsync(second);
+        await WaitForNoConnectionsAsync(game);
+    }
+
+    // Each connection reports its end once, after the matchmaker has handled it.
+    private static async Task WaitForNoConnectionsAsync(Game game)
+    {
+        while (game.Server.Connections.Count > 0)
+        {
+            await game.Server.NextDisconnectAsync();
+        }
+    }
+
+    // White logs in again while Black is offline, and reads what the server sends.
+    private static async Task ReturnWhileOpponentOfflineAsync(Game game)
+    {
+        game.White = await game.Server.ConnectAuthenticatedAsync(game.WhiteToken);
+        await ReadAsync<MatchFoundPayload>(game.White, MessageTypes.MatchFound);
+        await ReadAsync<MatchStatePayload>(game.White, MessageTypes.MatchState);
+        await ReadAsync<OpponentDisconnectedPayload>(game.White, MessageTypes.OpponentDisconnected);
+    }
+
     private static async Task<Game> StartAsync(string? initialSeconds = null)
     {
         var time = new FakeTime();
@@ -368,6 +575,7 @@ public class DisconnectTests
         });
         var game = new Game(
             server, time, await server.CreateSessionAsync("White"), await server.CreateSessionAsync("Black"));
+        server.Matchmaker.ResultDecided += game.Results.Enqueue;
         game.White = await server.ConnectAuthenticatedAsync(game.WhiteToken);
         game.Black = await server.ConnectAuthenticatedAsync(game.BlackToken);
 

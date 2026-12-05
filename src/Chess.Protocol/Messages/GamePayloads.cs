@@ -238,5 +238,8 @@ namespace Chess.Protocol.Messages
 
         /// <summary>A player disconnected and did not return in time, but the other player cannot checkmate: a draw.</summary>
         public const string AbandonmentInsufficientMaterial = "abandonment_insufficient_material";
+
+        /// <summary>Both players were offline for 30 seconds: a draw.</summary>
+        public const string BothDisconnected = "both_disconnected";
     }
 }

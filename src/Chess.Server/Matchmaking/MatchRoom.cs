@@ -40,10 +40,19 @@ public sealed class Seat
     public bool Ready { get; set; }
 
     /// <summary>
-    /// When the disconnect timer started (a timestamp of the matchmaker's time provider), or null while it is not running.
-    /// It starts when the player's connection ends, and stops only once a new connection is ready.
+    /// The disconnect timer: the time the player had left to return when it last started or was paused,
+    /// or null while the player is not offline. It is set when the player's connection ends, and cleared
+    /// only once a new connection is ready.
+    /// </summary>
+    public TimeSpan? OfflineLeft { get; set; }
+
+    /// <summary>
+    /// When the disconnect timer last started running (a timestamp of the matchmaker's time provider),
+    /// or null while it is paused (both players offline) or not set.
     /// </summary>
     public long? OfflineSince { get; set; }
+
+    public bool IsOffline => OfflineLeft != null;
 }
 
 /// <summary>
@@ -68,6 +77,12 @@ public sealed class MatchRoom
 
     /// <summary>True once the match has ended and nobody is in it any more. Used only while holding the matchmaker's lock.</summary>
     public bool Ended { get; set; }
+
+    /// <summary>
+    /// When both players were last found offline (a timestamp of the matchmaker's time provider), or null
+    /// unless both are offline. Meanwhile the clocks and both disconnect timers are paused.
+    /// </summary>
+    public long? BothOfflineSince { get; set; }
 
     /// <summary>Fires at the next moment something can end the game: a flag fall or a disconnect timer.</summary>
     public ITimer? Timer { get; set; }
