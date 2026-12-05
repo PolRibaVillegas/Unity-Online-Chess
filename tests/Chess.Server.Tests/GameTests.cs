@@ -328,6 +328,166 @@ public class GameTests
         await AssertErrorAsync(game.Black, "late", ErrorCodes.NoMatch);
     }
 
+    // ---- Every way a game can end on its own. ----
+
+    [Theory]
+    [InlineData("7k/8/5K2/8/8/8/8/6Q1 w - - 0 1", "g1", "g6", GameOverReasons.Stalemate)]
+    [InlineData("7k/8/8/8/8/8/1r6/K7 w - - 0 1", "a1", "b2", GameOverReasons.InsufficientMaterial)]
+    [InlineData("7k/8/8/8/8/8/8/KR6 w - - 99 80", "b1", "b2", GameOverReasons.FiftyMoves)]
+    public async Task AnAutomaticDraw_ReachesBothPlayers(string fen, string from, string to, string reason)
+    {
+        await using Game game = await StartAsync(fen);
+
+        await PlayAsync(game, game.White, from, to);
+
+        await AssertGameOverAsync(game, GameResults.Draw, reason);
+    }
+
+    [Fact]
+    public async Task TheThirdRepetition_ReachesBothPlayers()
+    {
+        await using Game game = await StartAsync();
+
+        for (int i = 0; i < 2; i++)
+        {
+            await PlayAsync(game, game.White, "g1", "f3");
+            await PlayAsync(game, game.Black, "g8", "f6");
+            await PlayAsync(game, game.White, "f3", "g1");
+            await PlayAsync(game, game.Black, "f6", "g8");
+        }
+
+        await AssertGameOverAsync(game, GameResults.Draw, GameOverReasons.ThreefoldRepetition);
+    }
+
+    [Fact]
+    public async Task ATimeoutWithoutMatingMaterial_IsADrawForBoth()
+    {
+        // White has the queen and runs out of time; black has only the king.
+        await using Game game = await StartAsync("4k3/8/8/8/8/8/8/Q3K3 w - - 0 1", initialSeconds: "10");
+
+        game.Time.Advance(TimeSpan.FromSeconds(20));
+
+        await AssertGameOverAsync(game, GameResults.Draw, GameOverReasons.TimeoutInsufficientMaterial);
+    }
+
+    // ---- Messages a changed client could send. ----
+
+    [Theory]
+    [InlineData("\"z9\"", "\"e4\"", "null")]
+    [InlineData("5", "\"e4\"", "null")]
+    [InlineData("\"e2\"", "\"e4\"", "\"king\"")]
+    public async Task ANonsenseMove_IsRejectedAndChangesNothing(string from, string to, string promotion)
+    {
+        await using Game game = await StartAsync();
+
+        await game.White.SendTextAsync(
+            "{\"type\":\"move\",\"id\":\"x1\",\"payload\":{\"matchId\":\"" + game.MatchId + "\",\"from\":" +
+            from + ",\"to\":" + to + ",\"promotion\":" + promotion + "}}");
+
+        await ReadAsync<MoveRejectedPayload>(game.White, MessageTypes.MoveRejected);
+        MatchStatePayload state = await ReadAsync<MatchStatePayload>(game.White, MessageTypes.MatchState);
+        Assert.Equal(game.Start.Fen, state.Fen);
+        Assert.Empty(state.Moves);
+        await game.Black.AssertAnswersPingAsync();
+    }
+
+    [Fact]
+    public async Task ARepeatedMoveMessage_IsNotPlayedTwice()
+    {
+        await using Game game = await StartAsync();
+        await PlayAsync(game, game.White, "e2", "e4");
+
+        await MoveAsync(game.White, game.MatchId, "e2", "e4", id: "again");
+
+        MoveRejectedPayload rejected = await ReadAsync<MoveRejectedPayload>(game.White, MessageTypes.MoveRejected);
+        Assert.Equal(MoveRejectReasons.NotYourTurn, rejected.Reason);
+        MatchStatePayload state = await ReadAsync<MatchStatePayload>(game.White, MessageTypes.MatchState);
+        Assert.Single(state.Moves);
+        await game.Black.AssertAnswersPingAsync();
+    }
+
+    [Theory]
+    [InlineData(MessageTypes.Resign)]
+    [InlineData(MessageTypes.DrawOffer)]
+    [InlineData(MessageTypes.DrawAccept)]
+    [InlineData(MessageTypes.DrawDecline)]
+    public async Task APlayerOutsideTheMatch_CannotActInIt(string type)
+    {
+        await using Game game = await StartAsync();
+        using var outsider = await game.Server.ConnectAuthenticatedAsync(
+            await game.Server.CreateSessionAsync("Outsider"));
+
+        await ActAsync(outsider, type, game.MatchId, "hack");
+
+        await AssertErrorAsync(outsider, "hack", ErrorCodes.NoMatch);
+        await game.White.AssertAnswersPingAsync();
+        await game.Black.AssertAnswersPingAsync();
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    [Theory]
+    [InlineData(MessageTypes.Resign)]
+    [InlineData(MessageTypes.DrawOffer)]
+    [InlineData(MessageTypes.DrawAccept)]
+    [InlineData(MessageTypes.DrawDecline)]
+    [InlineData(MessageTypes.RequestState)]
+    public async Task AfterTheGame_ItsMessagesAreRefused(string type)
+    {
+        await using Game game = await StartAsync();
+        await ActAsync(game.White, MessageTypes.Resign, game.MatchId);
+        await AssertGameOverAsync(game, GameResults.Black, GameOverReasons.Resignation);
+
+        // "request_state" has the same payload as the actions.
+        await ActAsync(game.Black, type, game.MatchId, "after");
+
+        await AssertErrorAsync(game.Black, "after", ErrorCodes.NoMatch);
+        await game.White.AssertAnswersPingAsync();
+    }
+
+    [Theory]
+    [InlineData(MessageTypes.Move)]
+    [InlineData(MessageTypes.Resign)]
+    [InlineData(MessageTypes.DrawOffer)]
+    [InlineData(MessageTypes.RequestState)]
+    public async Task WithoutALogin_MatchMessagesAreRefused(string type)
+    {
+        await using Game game = await StartAsync();
+        using var stranger = await game.Server.ConnectAsync();
+
+        await stranger.SendTextAsync(ProtocolCodec.Encode(
+            type, "anon", new MovePayload { MatchId = game.MatchId, From = "e2", To = "e4" }));
+
+        await AssertErrorAsync(stranger, "anon", ErrorCodes.NotAuthenticated);
+        await game.White.AssertAnswersPingAsync();
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    [Fact]
+    public async Task TextThatIsNotAMessage_LeavesTheMatchRunning()
+    {
+        await using Game game = await StartAsync();
+
+        await game.White.SendTextAsync("{\"type\":\"move\",");
+
+        ErrorPayload error = await ReadAsync<ErrorPayload>(game.White, MessageTypes.Error);
+        Assert.Equal(ErrorCodes.InvalidMessage, error.Code);
+        await PlayAsync(game, game.White, "e2", "e4");
+    }
+
+    [Theory]
+    [InlineData(WebSocketMessageType.Binary, 3)]
+    [InlineData(WebSocketMessageType.Text, 9000)]
+    public async Task AMessageThatClosesTheConnection_DropsTheMatchCleanly(WebSocketMessageType kind, int length)
+    {
+        await using Game game = await StartAsync();
+
+        await game.White.SendBytesAsync(Enumerable.Repeat((byte)'a', length).ToArray(), kind);
+
+        MatchEndedPayload ended = await ReadAsync<MatchEndedPayload>(game.Black, MessageTypes.MatchEnded);
+        Assert.Equal(MatchEndReasons.OpponentDisconnected, ended.Reason);
+        Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
     private static Task ActAsync(ClientWebSocket player, string type, string matchId, string id = "act") =>
         player.SendTextAsync(ProtocolCodec.Encode(type, id, new MatchActionPayload { MatchId = matchId }));
 
@@ -343,13 +503,15 @@ public class GameTests
         Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
     }
 
-    private static async Task<Game> StartAsync()
+    private static async Task<Game> StartAsync(string? startFen = null, string? initialSeconds = null)
     {
         var time = new FakeTime();
         RunningServer server = await RunningServer.StartAsync(configureServices: services =>
         {
             services.AddSingleton<IMatchRandom>(new FirstIsWhite());
             services.AddSingleton<TimeProvider>(time);
+            // Added last, so it replaces the server's own settings.
+            services.AddSingleton(MatchSettings.Create(startFen, isDevelopment: true, initialSeconds));
         });
         ClientWebSocket white = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("White"));
         ClientWebSocket black = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("Black"));

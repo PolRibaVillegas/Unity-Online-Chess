@@ -182,6 +182,15 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 **DoD:** two clients play complete games ending in checkmate, stalemate, each automatic draw type, timeout, resignation and accepted draw. A hacked or malformed move message cannot corrupt the match.
 
+**Known limitations after Phase 6**
+- A disconnect, including one caused by a message that closes the connection, drops the match with no result, even in a lost position (unless the time had already run out). Phase 7 changes this.
+- No Elo changes, and no game is saved (Phase 8).
+- Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).
+- If client and server ever disagree, the final board can miss the last move when the game ends during a resync. If the first game state cannot be read at all, the screen stays on "Starting the game..." until the server ends the game.
+- A draw offer cannot be withdrawn.
+- If `match_found` has an unknown color (a server bug or mismatched versions), the client resigns, so the opponent wins.
+- On very wide screens the draw offer box can overlap the status text area.
+
 ### Phase 7: Disconnection and reconnection
 **Goal:** implement the agreed rules exactly. See section 7 for the state machine.
 

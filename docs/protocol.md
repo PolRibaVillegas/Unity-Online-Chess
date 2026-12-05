@@ -68,13 +68,13 @@ A match is only held in the server's memory.
 
 ## Game
 
-The server holds the position and decides every move. Squares are lowercase names such as `e2`. A piece is named by its id: `queen`, `rook`, `bishop` or `knight`.
+The server holds the position and decides every move. Squares are lowercase names such as `e2`. A piece is named by its id: `queen`, `rook`, `bishop` or `knight`. Send squares and ids exactly in this form.
 
 - `move` is accepted from the player whose turn it is. Both players get `move_applied`; only the mover's copies the `id`. `ply` is the number of moves applied in this match, so the first is 1. `fen` is the position after the move.
 - A promotion without `promotion` becomes a queen. A `promotion` on any other move, or one the piece cannot become, makes the move illegal.
 - A refused move gets `move_rejected`, which copies the `id`, then `match_state` with no `id`. The opponent gets nothing, and the match is unchanged.
-- A `move` without readable `matchId`, `from` and `to`, or with an unreadable `promotion` (such as an object), gets an `error` with `invalid_payload`.
-- A `move` or `request_state` for a match the sender is not in, including a finished one, gets an `error` with `no_match`.
+- A `move` without readable `matchId`, `from` and `to`, or with an unreadable `promotion` (such as an object or a list), gets an `error` with `invalid_payload`. A number or boolean where a string belongs is read as text, so it usually ends in `move_rejected`.
+- A `move`, `request_state`, `resign` or draw message for a match the sender is not in, including a finished one, gets an `error` with `no_match`.
 - `request_state` is answered with `match_state`, which copies the `id`.
 - `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history.
 
@@ -111,11 +111,11 @@ These messages are accepted from either player, on either turn.
 
 Only the server measures time. `clocks` holds `white` and `black`, each with `msLeft` (main time) and `graceMsLeft`, in whole milliseconds at the moment the message was made. While the game goes on, the clock of the side to move in the position is running; the other one is stopped. Network delay is not compensated.
 
-- White's clock starts at pairing, and the other player's clock starts with each move.
+- The clock of the side to move in the starting position (White, in a normal game) starts at pairing, and the other player's clock starts with each move.
 - Each player has 10 seconds of grace on their first move. It is used up before the main time, and what is left of it is lost with that move. `graceMsLeft` is 10000 for a player whose first turn has not started, and 0 after their first move.
 - A player loses on `timeout` when their time reaches 0. If the opponent cannot possibly checkmate, it is a draw with `timeout_insufficient_material`.
 - A move that arrives after the time has run out is not applied. There is no `move_rejected`: both players get `game_over`.
-- A `request_state` for that match, or a `resign`, that finds the time run out ends the game first: both get `game_over`, and the sender then gets an `error` with `no_match`. A `queue_join` also ends it first, and then queues the sender.
+- A `request_state`, `resign` or draw message for that match that finds the time run out ends the game first: both get `game_over`, and the sender then gets an `error` with `no_match`. A `queue_join` also ends it first, and then queues the sender.
 - A connection that closes after the time has run out does not count as a disconnection: the opponent gets `game_over`, not `match_ended`.
 - There is no periodic clock message. A client counts down between messages and can send `request_state`.
 
