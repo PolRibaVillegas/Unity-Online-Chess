@@ -45,6 +45,12 @@ public sealed class Matchmaker
     /// <summary>How long a disconnected player has to come back before the other player wins.</summary>
     public static readonly TimeSpan DisconnectLimit = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// How long after a result was sent a login that replaces the account's connection gets it again.
+    /// It covers the time the server can take to notice a broken connection, plus the client's reconnect delays.
+    /// </summary>
+    public static readonly TimeSpan RecentResultLimit = TimeSpan.FromMinutes(2);
+
     /// <summary>How long both players can be offline at once before the game is a draw.</summary>
     public static readonly TimeSpan BothOfflineLimit = TimeSpan.FromSeconds(30);
 
@@ -55,6 +61,10 @@ public sealed class Matchmaker
 
     // The result of each account's last game, if it could not be sent; it goes out after their next login.
     private readonly Dictionary<int, GameOverPayload> _missedResults = new();
+
+    // The result of each account's last game that was sent, where and when. It may have gone to a broken
+    // connection the server had not noticed yet, so a login soon after can get it again.
+    private readonly Dictionary<int, (GameOverPayload Result, ClientConnection SentTo, long SentAt)> _recentResults = new();
     private readonly MatchmakingQueue _queue;
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
@@ -318,8 +328,11 @@ public sealed class Matchmaker
     /// if the opponent is offline. A player who was offline is then back, and the opponent gets
     /// "opponent_reconnected".
     /// A result the player missed, including one decided just now, then follows as "game_over" with "missed".
+    /// So does a result sent within <see cref="RecentResultLimit"/> when this login replaced an older
+    /// connection, which may have been broken without the server knowing.
     /// </summary>
-    public void Resume(ClientConnection connection)
+    /// <param name="replacing">True if this login closed an older connection of the account.</param>
+    public void Resume(ClientConnection connection, bool replacing = false)
     {
         lock (_lock)
         {
@@ -328,19 +341,37 @@ public sealed class Matchmaker
                 return;
             }
 
-            if (_rooms.TryGetValue(user.UserId, out MatchRoom? room))
+            int userId = user.UserId;
+            if (_rooms.TryGetValue(userId, out MatchRoom? room))
             {
                 ResumeMatch(connection, user, room);
             }
 
             // Sent once. If the send is dropped, it is kept for the next login.
-            if (_missedResults.Remove(user.UserId, out GameOverPayload? missed)
-                && !Send(connection, MessageTypes.GameOver, null, missed))
+            if (_missedResults.Remove(userId, out GameOverPayload? missed))
             {
-                _missedResults.TryAdd(user.UserId, missed);
+                if (!Send(connection, MessageTypes.GameOver, null, missed))
+                {
+                    _missedResults.TryAdd(userId, missed);
+                }
+
+                return;
+            }
+
+            // Sent again at most once, soon after, and only if it may not have arrived.
+            if (_recentResults.Remove(userId, out var recent)
+                && _time.GetElapsedTime(recent.SentAt) < RecentResultLimit
+                && (replacing || EndedBroken(recent.SentTo)))
+            {
+                Send(connection, MessageTypes.GameOver, null, recent.Result);
             }
         }
     }
+
+    // True if the connection ended without a proper close, so what was queued to it may not have arrived.
+    private static bool EndedBroken(ClientConnection connection) =>
+        connection.EndReason is DisconnectReason.HeartbeatTimeout or DisconnectReason.ConnectionLost
+            or DisconnectReason.SendQueueFull;
 
     // Called with the lock held, from Resume.
     private void ResumeMatch(ClientConnection connection, AuthenticatedUser user, MatchRoom room)
@@ -599,12 +630,7 @@ public sealed class Matchmaker
     // player's next login if they are offline or the send was dropped. It replaces an older missed result.
     private void SendResult(Seat seat, GameOverPayload over)
     {
-        if (SendTo(seat, MessageTypes.GameOver, null, over))
-        {
-            return;
-        }
-
-        _missedResults[seat.UserId] = new GameOverPayload
+        GameOverPayload missed = new()
         {
             MatchId = over.MatchId,
             Result = over.Result,
@@ -612,6 +638,26 @@ public sealed class Matchmaker
             Clocks = over.Clocks,
             Missed = true
         };
+
+        if (seat.Connection is { } connection && SendTo(seat, MessageTypes.GameOver, null, over))
+        {
+            long now = _time.GetTimestamp();
+
+            // Old entries are dropped here, so they never hold on to connections for long.
+            foreach (var (userId, recent) in _recentResults.ToList())
+            {
+                if (_time.GetElapsedTime(recent.SentAt, now) >= RecentResultLimit)
+                {
+                    _recentResults.Remove(userId);
+                }
+            }
+
+            _recentResults[seat.UserId] = (missed, connection, now);
+            return;
+        }
+
+        _recentResults.Remove(seat.UserId);
+        _missedResults[seat.UserId] = missed;
         _logger.LogInformation(
             "Match {MatchId}: user {UserId} will be told the result after their next login.",
             over.MatchId, seat.UserId);

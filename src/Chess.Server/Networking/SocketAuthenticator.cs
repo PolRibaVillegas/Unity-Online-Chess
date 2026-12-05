@@ -75,7 +75,12 @@ public sealed class SocketAuthenticator
 
         // A match of this account passes to this connection before the earlier one is closed,
         // so the opponent does not see a disconnection.
-        if (!_accounts.TryRegister(connection, user, () => _matchmaker.ClaimSeat(connection)))
+        bool replacing = false;
+        if (!_accounts.TryRegister(connection, user, earlier =>
+            {
+                replacing = earlier;
+                _matchmaker.ClaimSeat(connection);
+            }))
         {
             return false;
         }
@@ -89,7 +94,7 @@ public sealed class SocketAuthenticator
             connection.Id, user.UserId, user.Username);
 
         // A match in progress follows "auth_ok", before the reply to any later message.
-        _matchmaker.Resume(connection);
+        _matchmaker.Resume(connection, replacing);
         return true;
     }
 }

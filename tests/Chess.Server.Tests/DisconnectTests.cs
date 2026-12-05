@@ -675,6 +675,96 @@ public class DisconnectTests
         await AssertErrorAsync(game.White, "st", ErrorCodes.NoMatch);
     }
 
+    // ---- Results sent to a connection that may have been broken ----
+
+    [Fact]
+    public async Task ALoginThatReplacesAConnection_GetsTheRecentResultAgain()
+    {
+        await using Game game = await StartAsync();
+        await game.White.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Resign, "r", new MatchActionPayload { MatchId = game.MatchId }));
+        await AssertGameOverAsync(game.White, GameResults.Black, GameOverReasons.Resignation);
+
+        // Black's connection got the result, but Black's game reconnects as if it never arrived.
+        game.Time.Advance(RecentLimit - OneMs);
+        ClientWebSocket old = game.Black;
+        game.Black = await game.Server.ConnectAuthenticatedAsync(game.BlackToken);
+
+        GameOverPayload again = await ReadAsync<GameOverPayload>(game.Black, MessageTypes.GameOver);
+        Assert.True(again.Missed);
+        Assert.Equal(game.MatchId, again.MatchId);
+        Assert.Equal(GameOverReasons.Resignation, again.Reason);
+        old.Dispose();
+
+        // Only once.
+        game.Black = await game.Server.ConnectAuthenticatedAsync(game.BlackToken);
+        await game.Black.AssertAnswersPingAsync();
+    }
+
+    [Fact]
+    public async Task ALoginAfterABrokenConnection_GetsTheRecentResultAgain()
+    {
+        await using Game game = await StartAsync();
+        await game.White.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Resign, "r", new MatchActionPayload { MatchId = game.MatchId }));
+        await AssertGameOverAsync(game.White, GameResults.Black, GameOverReasons.Resignation);
+
+        // The server notices Black's broken connection before Black logs in again.
+        game.Black.Abort();
+        await WaitForConnectionsAsync(game, 1);
+        game.Black = await game.Server.ConnectAuthenticatedAsync(game.BlackToken);
+
+        Assert.True((await ReadAsync<GameOverPayload>(game.Black, MessageTypes.GameOver)).Missed);
+    }
+
+    [Fact]
+    public async Task ALoginAfterAProperClose_DoesNotGetTheResultAgain()
+    {
+        await using Game game = await StartAsync();
+        await game.White.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Resign, "r", new MatchActionPayload { MatchId = game.MatchId }));
+        await AssertGameOverAsync(game.White, GameResults.Black, GameOverReasons.Resignation);
+
+        // Black has the result before closing; otherwise the server keeps it as missed.
+        await AssertGameOverAsync(game.Black, GameResults.Black, GameOverReasons.Resignation);
+        using (var timeout = TestClient.Timeout())
+        {
+            await game.Black.CloseAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
+        }
+
+        await WaitForConnectionsAsync(game, 1);
+        game.Black = await game.Server.ConnectAuthenticatedAsync(game.BlackToken);
+
+        await game.Black.AssertAnswersPingAsync();
+    }
+
+    [Fact]
+    public async Task ALoginThatReplacesAConnectionTooLate_DoesNotGetTheResultAgain()
+    {
+        await using Game game = await StartAsync();
+        await game.White.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Resign, "r", new MatchActionPayload { MatchId = game.MatchId }));
+        await AssertGameOverAsync(game.White, GameResults.Black, GameOverReasons.Resignation);
+
+        game.Time.Advance(RecentLimit);
+        ClientWebSocket old = game.Black;
+        game.Black = await game.Server.ConnectAuthenticatedAsync(game.BlackToken);
+
+        await game.Black.AssertAnswersPingAsync();
+        old.Dispose();
+    }
+
+    private static readonly TimeSpan RecentLimit = Matchmaker.RecentResultLimit;
+
+    // Each connection reports its end once, after the matchmaker has handled it.
+    private static async Task WaitForConnectionsAsync(Game game, int count)
+    {
+        while (game.Server.Connections.Count > count)
+        {
+            await game.Server.NextDisconnectAsync();
+        }
+    }
+
     private static void AssertClockAt(PlayerClockPayload clock, long msLeft, long graceMsLeft)
     {
         Assert.Equal(msLeft, clock.MsLeft);

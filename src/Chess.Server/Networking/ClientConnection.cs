@@ -75,6 +75,18 @@ public sealed class ClientConnection
         }
     }
 
+    /// <summary>Why the connection ended, or null until it has ended completely.</summary>
+    public DisconnectReason? EndReason
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _finished ? _reason ?? DisconnectReason.ConnectionLost : null;
+            }
+        }
+    }
+
     /// <summary>Gives the connection its user. Returns false if it is already closing or has one.</summary>
     public bool TryAuthenticate(AuthenticatedUser user)
     {
