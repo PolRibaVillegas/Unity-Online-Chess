@@ -18,8 +18,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 3 | Server skeleton and protocol | Done |
 | 4 | Accounts and login | Done |
 | 5 | Main scene and matchmaking | Done |
-| 6 | Authoritative match | Next |
-| 7 | Disconnection and reconnection | Pending |
+| 6 | Authoritative match | Done |
+| 7 | Disconnection and reconnection | Next |
 | 8 | Elo and persistence | Pending |
 | 9 | Hardening and testing | Pending |
 | 10 | Deployment and distribution | Pending |
@@ -121,6 +121,8 @@ To start from a specific position while testing, set **Start Fen** on the `GameS
 The game starts on the login screen, so the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with buttons to send a test message and to reconnect. The local game is reached from the Main screen. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
 
 The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\DefaultCompany\client\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
+
+To play an online match, log in as two different users (for example, one in the editor and one in a build) and press **Find match** on both. The server decides every move, the clocks and the result. For quick tests, the server can start matches from a chosen position or with less time: see [`docs/protocol.md`](docs/protocol.md).
 
 To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
 

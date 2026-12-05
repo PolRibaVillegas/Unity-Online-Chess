@@ -182,6 +182,15 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 **DoD:** two clients play complete games ending in checkmate, stalemate, each automatic draw type, timeout, resignation and accepted draw. A hacked or malformed move message cannot corrupt the match.
 
+**Known limitations after Phase 6**
+- A disconnect, including one caused by a message that closes the connection, drops the match with no result, even in a lost position (unless the time had already run out). Phase 7 changes this.
+- No Elo changes, and no game is saved (Phase 8).
+- Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).
+- If client and server ever disagree, the final board can miss the last move when the game ends during a resync. If the first game state cannot be read at all, the screen stays on "Starting the game..." until the server ends the game.
+- A draw offer cannot be withdrawn.
+- If `match_found` has an unknown color (a server bug or mismatched versions), the client resigns, so the opponent wins.
+- On very wide screens the draw offer box can overlap the status text area.
+
 ### Phase 7: Disconnection and reconnection
 **Goal:** implement the agreed rules exactly. See section 7 for the state machine.
 
@@ -262,7 +271,7 @@ Every message is versioned through a protocol version number sent on connect. Fu
 - Starts when the match starts. White's clock runs first.
 - **First-move grace period:** each player gets 10 extra seconds on their own first move only. Their clock does not go down during those 10 seconds, so it never exceeds the 5:00 maximum (remaining = 5:00 minus any time beyond the first 10 s). Once they move, the clock behaves normally. White's grace starts when the match starts, black's when white has moved. The grace is a fixed rule applied by the server, never by the client.
 - **Grace feedback (visible to both players):** while a player's grace is active, their clock stays frozen at 5:00 and a separate grace indicator counts down from 10 to 0 next to it (for example a "+0:10" badge or a thin shrinking bar, in a distinct color). When it reaches 0, the badge disappears and the main clock starts going down. Once that player has moved, the indicator is gone for the rest of the game. The opponent sees the same indicator on the other player's clock, so both know who is in grace.
-- **How it is synchronized:** clock messages (`match_state`, `move_applied`, `clock_sync`) carry, per player, the remaining main time plus `graceMsLeft` (0 when there is no grace). The client counts the grace down locally and corrects it with every server message, like the main clocks. After a reconnect, `match_state` restores the indicator at the correct value.
+- **How it is synchronized:** clock messages (`match_state`, `move_applied`, `clock_sync`) carry, per player, the remaining main time plus `graceMsLeft` (0 when there is no grace). The client counts the grace down locally and corrects it with every server message, like the main clocks. After a reconnect, `match_state` restores the indicator at the correct value. (Phase 6: no periodic `clock_sync` is sent; see `docs/protocol.md`.)
 - Time is measured on the server only. The server sends authoritative remaining times with every move, and the client interpolates locally between messages.
 - Network latency is not compensated at first (simple). It can be added later by deducting an estimated latency from the mover's time.
 - Flag fall: when the active player's time reaches 0, the server ends the game. Loss, unless the opponent has insufficient material, which is a draw.

@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Chess.Server.Tests;
 
-/// <summary>Pairing and the temporary match, through real sockets.</summary>
+/// <summary>Pairing, leaving and disconnecting, through real sockets.</summary>
 public class PairingTests
 {
     /// <summary>Always gives the same answer, so a test can know who plays white.</summary>
@@ -48,6 +48,7 @@ public class PairingTests
         Assert.Equal(1200, forFirst.OpponentElo);
         Assert.Equal(300, forFirst.TimeControl.InitialSeconds);
         Assert.Equal(0, forFirst.TimeControl.IncrementSeconds);
+        Assert.Equal(10, forFirst.TimeControl.FirstMoveGraceSeconds);
         Assert.Equal(0, server.Queue.Count);
         Assert.Equal(1, server.Matchmaker.ActiveMatchCount);
     }
@@ -166,46 +167,41 @@ public class PairingTests
     }
 
     [Fact]
-    public async Task LeavingTheMatch_EndsItForBothAndBothCanSearchAgain()
+    public async Task AfterAResignation_BothCanSearchAgain()
     {
         await using var server = await RunningServer.StartAsync();
-        var (first, second) = await PairAsync(server);
-        using (first)
-        using (second)
-        {
-            await SendAsync(first, MessageTypes.MatchLeave, "m1");
+        using var first = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("First"));
+        using var second = await server.ConnectAuthenticatedAsync(await server.CreateSessionAsync("Second"));
+        await JoinAsync(first);
+        await JoinAsync(second);
+        MatchFoundPayload found = await ReadAsync<MatchFoundPayload>(first, MessageTypes.MatchFound);
+        await ReadAsync<MatchFoundPayload>(second, MessageTypes.MatchFound);
+        await ReadAsync<MatchStatePayload>(first, MessageTypes.MatchState);
+        await ReadAsync<MatchStatePayload>(second, MessageTypes.MatchState);
 
-            MessageEnvelope reply = await first.ReceiveMessageAsync();
-            Assert.Equal(MessageTypes.MatchEnded, reply.Type);
-            Assert.Equal("m1", reply.Id);
-            Assert.True(ProtocolCodec.TryReadPayload(reply, out MatchEndedPayload mine));
-            Assert.Equal(MatchEndReasons.YouLeft, mine.Reason);
+        await first.SendTextAsync(ProtocolCodec.Encode(
+            MessageTypes.Resign, "r1", new MatchActionPayload { MatchId = found.MatchId }));
 
-            MessageEnvelope notice = await second.ReceiveMessageAsync();
-            Assert.Equal(MessageTypes.MatchEnded, notice.Type);
-            Assert.Null(notice.Id);
-            Assert.True(ProtocolCodec.TryReadPayload(notice, out MatchEndedPayload theirs));
-            Assert.Equal(MatchEndReasons.OpponentLeft, theirs.Reason);
-            Assert.Equal(mine.MatchId, theirs.MatchId);
-            Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
+        await ReadAsync<GameOverPayload>(first, MessageTypes.GameOver);
+        await ReadAsync<GameOverPayload>(second, MessageTypes.GameOver);
+        Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
 
-            // Both are free: searching again makes a new match.
-            Assert.True(await JoinAsync(first));
-            Assert.True(await JoinAsync(second));
-            MatchFoundPayload again = await ReadAsync<MatchFoundPayload>(second, MessageTypes.MatchFound);
-            Assert.NotEqual(mine.MatchId, again.MatchId);
-        }
+        // Both are free: searching again makes a new match.
+        Assert.True(await JoinAsync(first));
+        Assert.True(await JoinAsync(second));
+        MatchFoundPayload again = await ReadAsync<MatchFoundPayload>(second, MessageTypes.MatchFound);
+        Assert.NotEqual(found.MatchId, again.MatchId);
     }
 
     [Fact]
-    public async Task LeavingWithoutAMatch_IsAnError()
+    public async Task TheRemovedMatchLeave_IsAnUnknownType()
     {
         await using var server = await RunningServer.StartAsync();
         using var client = await server.ConnectAuthenticatedAsync();
 
-        await SendAsync(client, MessageTypes.MatchLeave, "m2");
+        await SendAsync(client, "match_leave", "m2");
 
-        await AssertErrorAsync(client, "m2", ErrorCodes.NoMatch);
+        await AssertErrorAsync(client, "m2", ErrorCodes.UnknownType);
         await client.AssertAnswersPingAsync();
     }
 
@@ -323,7 +319,7 @@ public class PairingTests
         }
     }
 
-    /// <summary>Two authenticated, paired clients. Both have read their "match_found".</summary>
+    /// <summary>Two authenticated, paired clients. Both have read their "match_found" and "match_state".</summary>
     private static async Task<(ClientWebSocket First, ClientWebSocket Second)> PairAsync(
         RunningServer server, string? firstToken = null)
     {
@@ -334,6 +330,8 @@ public class PairingTests
         await JoinAsync(second);
         await ReadAsync<MatchFoundPayload>(first, MessageTypes.MatchFound);
         await ReadAsync<MatchFoundPayload>(second, MessageTypes.MatchFound);
+        await ReadAsync<MatchStatePayload>(first, MessageTypes.MatchState);
+        await ReadAsync<MatchStatePayload>(second, MessageTypes.MatchState);
         return (first, second);
     }
 

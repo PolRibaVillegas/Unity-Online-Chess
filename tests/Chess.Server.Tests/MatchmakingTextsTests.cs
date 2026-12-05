@@ -10,7 +10,7 @@ public class MatchmakingTextsTests
     [Theory]
     [InlineData(MatchmakingState.Idle, "Find match")]
     [InlineData(MatchmakingState.Searching, "Cancel search")]
-    [InlineData(MatchmakingState.InMatch, "Leave match")]
+    [InlineData(MatchmakingState.InMatch, "Find match")]
     public void ButtonLabel_FollowsTheState(MatchmakingState state, string expected) =>
         Assert.Equal(expected, MatchmakingTexts.ButtonLabel(state));
 
@@ -62,8 +62,6 @@ public class MatchmakingTextsTests
     }
 
     [Theory]
-    [InlineData(MatchEndCause.YouLeft, "You left the match.")]
-    [InlineData(MatchEndCause.OpponentLeft, "Your opponent left the match.")]
     [InlineData(MatchEndCause.OpponentDisconnected, "Your opponent disconnected.")]
     [InlineData(MatchEndCause.ConnectionLost, "Connection lost. The match ended.")]
     [InlineData(MatchEndCause.Unknown, "The match ended.")]

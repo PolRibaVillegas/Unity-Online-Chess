@@ -2,7 +2,7 @@ using Newtonsoft.Json;
 
 namespace Chess.Protocol.Messages
 {
-    /// <summary>The time rules of a match. The first-move grace period is added in Phase 6.</summary>
+    /// <summary>The time rules of a match.</summary>
     public sealed class TimeControlPayload
     {
         [JsonProperty("initialSeconds", Required = Required.Always)]
@@ -10,6 +10,10 @@ namespace Chess.Protocol.Messages
 
         [JsonProperty("incrementSeconds", Required = Required.Always)]
         public int IncrementSeconds { get; set; }
+
+        /// <summary>Free time on each player's first move, before their clock goes down.</summary>
+        [JsonProperty("firstMoveGraceSeconds", Required = Required.Always)]
+        public int FirstMoveGraceSeconds { get; set; }
     }
 
     /// <summary>
@@ -43,8 +47,7 @@ namespace Chess.Protocol.Messages
     }
 
     /// <summary>
-    /// Payload of "match_ended". For the player who sent "match_leave" it is the reply and copies the
-    /// request id. For the other player it comes on its own.
+    /// Payload of "match_ended": the match was dropped without a result. The server sends it on its own.
     /// </summary>
     public sealed class MatchEndedPayload
     {
@@ -58,12 +61,6 @@ namespace Chess.Protocol.Messages
 
     public static class MatchEndReasons
     {
-        /// <summary>The receiver sent "match_leave".</summary>
-        public const string YouLeft = "you_left";
-
-        /// <summary>The opponent sent "match_leave".</summary>
-        public const string OpponentLeft = "opponent_left";
-
         /// <summary>The opponent's connection ended, or their login was replaced or logged out.</summary>
         public const string OpponentDisconnected = "opponent_disconnected";
     }

@@ -80,7 +80,7 @@ public sealed class MessageDispatcher
                 // Any payload is ignored. A repeated join keeps the place and answers with the same status.
                 if (_matchmaker.Join(connection, envelope.Id) == JoinOutcome.AlreadyInMatch)
                 {
-                    SendError(connection, envelope.Id, ErrorCodes.AlreadyInMatch, "Leave the current match first.");
+                    SendError(connection, envelope.Id, ErrorCodes.AlreadyInMatch, "Finish the current match first.");
                 }
 
                 break;
@@ -89,16 +89,67 @@ public sealed class MessageDispatcher
                 _matchmaker.LeaveQueue(connection, envelope.Id);
                 break;
 
-            case MessageTypes.MatchLeave:
-                if (!_matchmaker.LeaveMatch(connection, envelope.Id))
+            case MessageTypes.Move:
+                if (!ProtocolCodec.TryReadPayload(envelope, out MovePayload move))
                 {
-                    SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in a match.");
+                    SendError(connection, envelope.Id,
+                        ErrorCodes.InvalidPayload, "move needs \"matchId\", \"from\" and \"to\" strings, and takes an optional \"promotion\" string.");
+                }
+                else if (!_matchmaker.Move(connection, envelope.Id, move))
+                {
+                    SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in that match.");
                 }
 
                 break;
 
+            case MessageTypes.RequestState:
+                if (!ProtocolCodec.TryReadPayload(envelope, out RequestStatePayload request))
+                {
+                    SendError(connection, envelope.Id,
+                        ErrorCodes.InvalidPayload, "request_state needs a \"matchId\" string.");
+                }
+                else if (!_matchmaker.SendState(connection, envelope.Id, request.MatchId))
+                {
+                    SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in that match.");
+                }
+
+                break;
+
+            case MessageTypes.Resign:
+            case MessageTypes.DrawOffer:
+            case MessageTypes.DrawAccept:
+            case MessageTypes.DrawDecline:
+                HandleMatchAction(connection, envelope);
+                break;
+
             default:
                 SendError(connection, envelope.Id, ErrorCodes.UnknownType, "The server does not handle this type.");
+                break;
+        }
+    }
+
+    private void HandleMatchAction(ClientConnection connection, MessageEnvelope envelope)
+    {
+        if (!ProtocolCodec.TryReadPayload(envelope, out MatchActionPayload action))
+        {
+            SendError(connection, envelope.Id,
+                ErrorCodes.InvalidPayload, envelope.Type + " needs a \"matchId\" string.");
+            return;
+        }
+
+        switch (_matchmaker.Act(connection, envelope.Id, envelope.Type, action.MatchId))
+        {
+            case ActionOutcome.NoMatch:
+                SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in that match.");
+                break;
+
+            case ActionOutcome.OfferNotAllowed:
+                SendError(connection, envelope.Id,
+                    ErrorCodes.DrawOfferNotAllowed, "You cannot offer a draw again yet.");
+                break;
+
+            case ActionOutcome.NoOffer:
+                SendError(connection, envelope.Id, ErrorCodes.NoDrawOffer, "There is no draw offer to answer.");
                 break;
         }
     }
