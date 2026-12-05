@@ -324,7 +324,8 @@ public sealed class Match
     }
 
     /// <summary>
-    /// Ends the game because the player of this color left and did not return in time: the other player wins.
+    /// Ends the game because the player of this color left and did not return in time: the other player wins,
+    /// unless they could not possibly checkmate, which makes it a draw (the same rule as a timeout).
     /// The game is judged at the moment the time to return ran out, which can be earlier than now if a
     /// timer was late. If a clock had run out before that moment, the game ends on time instead.
     /// </summary>
@@ -341,8 +342,17 @@ public sealed class Match
             return ActionVerdict.NoOffer;
         }
 
-        string winner = leaver == PlayerColor.White ? GameResults.Black : GameResults.White;
-        End(winner, GameOverReasons.Abandonment, at);
+        // Like a timeout: a player who could not possibly checkmate only gets a draw.
+        PlayerColor stayer = leaver.Opponent();
+        if (_game.CanPossiblyCheckmate(stayer))
+        {
+            End(stayer == PlayerColor.White ? GameResults.White : GameResults.Black, GameOverReasons.Abandonment, at);
+        }
+        else
+        {
+            End(GameResults.Draw, GameOverReasons.AbandonmentInsufficientMaterial, at);
+        }
+
         return ActionVerdict.GameEnded;
     }
 

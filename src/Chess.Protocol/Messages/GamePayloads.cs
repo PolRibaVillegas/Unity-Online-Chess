@@ -235,5 +235,8 @@ namespace Chess.Protocol.Messages
 
         /// <summary>A player disconnected and did not return in time; the other player wins.</summary>
         public const string Abandonment = "abandonment";
+
+        /// <summary>A player disconnected and did not return in time, but the other player cannot checkmate: a draw.</summary>
+        public const string AbandonmentInsufficientMaterial = "abandonment_insufficient_material";
     }
 }

@@ -59,6 +59,23 @@ public class ClockTests
         Assert.Null(match.TimeUntilFlag());
     }
 
+    [Theory]
+    // White has a king and a rook, Black only a king.
+    [InlineData(PlayerColor.Black, GameResults.White, GameOverReasons.Abandonment)]
+    [InlineData(PlayerColor.White, GameResults.Draw, GameOverReasons.AbandonmentInsufficientMaterial)]
+    public void Abandoning_IsADrawWhenThePlayerWhoStayedCannotCheckmate(
+        PlayerColor leaver, string result, string reason)
+    {
+        var time = new FakeTime();
+        var match = new Match("m", "k7/8/1K6/8/8/8/8/7R w - - 0 1", time);
+
+        Assert.Equal(ActionVerdict.GameEnded, match.Abandon(leaver, time.GetTimestamp()));
+
+        GameOverPayload over = match.Result()!;
+        Assert.Equal(result, over.Result);
+        Assert.Equal(reason, over.Reason);
+    }
+
     [Fact]
     public void Abandoning_AfterTheFlagFell_IsATimeout()
     {

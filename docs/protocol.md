@@ -74,7 +74,7 @@ A match belongs to the two accounts, not to their connections.
 - The 60 seconds start when the server notices the disconnection. For a cable that is pulled, that is up to 15 seconds later (see [Heartbeat](#heartbeat)).
 - The match goes on meanwhile: the clocks run as usual, and the player who stayed can move, resign and offer a draw. An offer stays pending for the offline player.
 - If the offline player logs in again before the timer runs out, the timer stops. Right after their `auth_ok`, before the reply to any later message, they get `match_found` with `resumed` true and `match_state`, then `opponent_disconnected` if the opponent is offline. The opponent gets `opponent_reconnected`. Each new disconnection starts a new timer of 60 seconds.
-- If the timer runs out, the opponent wins and gets `game_over` with `abandonment`. If a clock had run out before that, the game ends on time instead. When the server notices late, it judges what happened first.
+- If the timer runs out, the opponent wins and gets `game_over` with `abandonment`. As with a timeout, if the opponent cannot possibly checkmate, it is a draw with `abandonment_insufficient_material`. If a clock had run out before that, the game ends on time instead. When the server notices late, it judges what happened first.
 - If a player's own send fails, the opponent can get `opponent_disconnected` just before the `move_applied` of that player's last move.
 - `match_state` has `disconnectMsLeft` while a player is offline: `white` and `black`, each present only for an offline player, with the time they have left to return. A returning player's own timer is not in the `match_state` they get.
 - **A newer login of the same account** (code 4001 for the older connection) takes over the seat at once. The new connection gets `match_found` with `resumed` true and `match_state` after its `auth_ok`. The opponent is told nothing, and no timer starts. Anything the older connection sends after that is ignored.
@@ -107,6 +107,7 @@ When a move ends the game, both players get `move_applied` and then `game_over`,
 | `white` or `black` (the winner) | `resignation` |
 | `draw` | `draw_agreement` |
 | `white` or `black` (the winner) | `abandonment`: the opponent stayed offline for 60 seconds |
+| `draw` | `abandonment_insufficient_material`: the same, but the player who stayed cannot possibly checkmate |
 
 The repetition and 50-move draws are applied by the server; no player has to claim them.
 

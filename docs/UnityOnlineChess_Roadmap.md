@@ -284,7 +284,7 @@ Per player: `Connected` or `Disconnected`.
 
 | Situation | Behavior |
 |---|---|
-| One player disconnects | Their chess clock keeps running if it is their turn. A **60-second disconnect timer** starts. If they do not return within it, the other player **wins**. If they return, the timer stops. |
+| One player disconnects | Their chess clock keeps running if it is their turn. A **60-second disconnect timer** starts. If they do not return within it, the other player **wins**, unless that player has insufficient material, which is a draw (the same rule as a timeout). If they return, the timer stops. |
 | Chess clock reaches 0 first | Normal timeout rule applies. |
 | Second player also disconnects (the first is still offline) | **Both chess clocks stop.** A **30-second both-offline timer** starts. If neither returns, the match is a **draw**. |
 | One player returns during the both-offline timer | Clocks resume. The still-offline player's 60-second timer **continues from its remaining time** (it does not restart). |
