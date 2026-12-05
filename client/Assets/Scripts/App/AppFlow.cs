@@ -51,6 +51,10 @@ namespace ChessClient.App
         // Why the last match ended, until the main screen shows it.
         private string _matchNotice;
 
+        // A saved login was accepted: the main screen opens at the end of the frame, unless a match
+        // given back in the same batch of messages has opened the Game scene.
+        private bool _mainPending;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Create()
         {
@@ -79,13 +83,18 @@ namespace ChessClient.App
                 problem => Debug.LogWarning("[Game] " + problem), () => Time.realtimeSinceStartupAsDouble);
 
             // The connection lives as long as this object, so these are never removed.
-            // Matchmaking comes first, so that it has reset before anything else reacts to a lost connection.
+            // Matchmaking comes first, so that it has changed before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.Online.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
             // The game starts before the scene changes, because "match_state" follows at once.
             Instance.Matchmaking.MatchFound += Instance.Online.Begin;
             Instance.Matchmaking.MatchFound += Instance.OnMatchFound;
             Instance.Matchmaking.MatchEnded += Instance.OnMatchEnded;
+            Instance.Matchmaking.MissedResult += Instance.OnMissedResult;
+            // During a match, a lost connection is retried quickly and without a limit.
+            Instance.Matchmaking.Changed += () =>
+                Instance.Network.KeepReconnecting = Instance.Matchmaking.WantsToKeepReconnecting;
             Instance.Network.Messages.On<AuthOkPayload>(MessageTypes.AuthOk, Instance.OnAuthenticated);
         }
 
@@ -129,12 +138,44 @@ namespace ChessClient.App
             return notice;
         }
 
-        // Both players go to the Game scene as soon as they are paired.
+        /// <summary>Raised when a notice for the main screen is stored. <see cref="TakeMatchNotice"/> reads it.</summary>
+        public event Action MatchNoticeChanged;
+
+        /// <summary>
+        /// Stops following the online match while the connection is down, and opens the main screen.
+        /// The match goes on on the server; if it is still there after reconnecting, it opens again.
+        /// </summary>
+        public void LeaveMatch()
+        {
+            if (!Matchmaking.LeaveMatch()) return;
+
+            Online.Clear();
+            GoToMain();
+        }
+
+        // Both players go to the Game scene as soon as they are paired, or given back their match.
         private void OnMatchFound(MatchInfo match)
         {
             _matchNotice = null;
+            _mainPending = false;
             OnlineGameRequested = true;
             SceneManager.LoadScene(SceneNames.Game);
+        }
+
+        // The result of a game that ended while the player was away.
+        private void OnMissedResult(GameOverPayload over)
+        {
+            _matchNotice = MatchmakingTexts.MissedResult(over);
+            MatchNoticeChanged?.Invoke();
+        }
+
+        // After the network has handled this frame's messages.
+        private void LateUpdate()
+        {
+            if (!_mainPending) return;
+
+            _mainPending = false;
+            if (Session != null && !OnlineGameRequested) GoToMain();
         }
 
         private void OnMatchEnded(MatchEndCause cause)
@@ -169,7 +210,7 @@ namespace ChessClient.App
 
             bool restored = Session == null;
             Session = new PlayerSession(player.Username, player.Elo);
-            if (restored) GoToMain();
+            if (restored) _mainPending = true;
             else SessionUpdated?.Invoke();
         }
 
@@ -209,6 +250,7 @@ namespace ChessClient.App
         private void LeaveSession()
         {
             _loginNotice = null;
+            _mainPending = false;
             Session = null;
             Network.Disconnect();
 

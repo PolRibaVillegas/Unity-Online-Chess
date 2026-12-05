@@ -418,6 +418,43 @@ public class MatchmakingClientTests
     }
 
     [Fact]
+    public void LeavingAMatchWhileReconnecting_GoesIdleWithoutEndingIt()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        Assert.False(h.Client.LeaveMatch());
+
+        h.Client.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+        Assert.True(h.Client.LeaveMatch());
+
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+        Assert.Null(h.Client.CurrentMatch);
+        Assert.False(h.Client.WantsToKeepReconnecting);
+        Assert.Empty(h.Ended);
+
+        // The server still had it: it comes back as a new pairing.
+        h.Client.OnConnectionStateChanged(ConnectionState.Connected);
+        Assert.DoesNotContain(h.Sent, s => s.Type == MessageTypes.RequestState);
+        h.MatchFound(resumed: true);
+        Assert.Equal(2, h.Found.Count);
+        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+    }
+
+    [Fact]
+    public void ALeftMatchThatEndedMeanwhile_IsReportedAsMissed()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        h.Client.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+        h.Client.LeaveMatch();
+        h.Client.OnConnectionStateChanged(ConnectionState.Connected);
+
+        h.GameOver(missed: true);
+
+        Assert.Equal("m1", Assert.Single(h.Missed).MatchId);
+    }
+
+    [Fact]
     public void AResumedMatchWhenIdle_StartsFollowingIt()
     {
         var h = new Harness();

@@ -227,6 +227,25 @@ namespace ChessClient.Net
             _resumeId = _send(MessageTypes.RequestState, new RequestStatePayload { MatchId = CurrentMatch.MatchId });
         }
 
+        /// <summary>
+        /// Stops following the current match while it cannot be reached, for example because the server
+        /// stays down. It tells the server nothing: the match goes on there, and the player loses it if they
+        /// do not return in time. If the server still has it after reconnecting, it sends it back with
+        /// "match_found", which starts following it again. Raises no <see cref="MatchEnded"/>.
+        /// Returns false, changing nothing, unless <see cref="IsReconnecting"/>.
+        /// </summary>
+        public bool LeaveMatch()
+        {
+            if (!IsReconnecting) return false;
+
+            _awaitingMatch = false;
+            _resumeId = null;
+            State = MatchmakingState.Idle;
+            CurrentMatch = null;
+            Changed?.Invoke();
+            return true;
+        }
+
         /// <summary>Stops listening to the router.</summary>
         public void Dispose()
         {

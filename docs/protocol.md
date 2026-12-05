@@ -87,8 +87,6 @@ A match belongs to the two accounts, not to their connections.
   - It is sent once. The server keeps at most one per account, a newer one replacing the older, with no time limit, and loses them when it restarts.
   - A client that sends `request_state` for its old match right after `auth_ok` gets the missed `game_over` first, then the `no_match` error.
   - A `game_over` can also be queued to a connection that is already broken without the server knowing (up to 15 seconds). So the server keeps each player's last sent result for **2 minutes**. Within that time it sends it once more, with `missed` true, after a login that either replaces the connection it went to, or follows that connection ending without a proper close (heartbeat timeout or broken connection). A connection the client closed properly does not count. The client ignores a `game_over` for a match it has already finished.
-- Not yet handled:
-  - The Unity screens do not show the reconnection, the opponent's countdown or a missed result yet, and the game does not turn on the faster retries yet (Phase 7 step 5). The client logic is ready: see [Client behavior](#client-behavior).
 
 ## Game
 
@@ -220,6 +218,9 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
   - A connection that ends for good (replaced login, logout, refused login, a deliberate disconnect, or running out of retries when the faster retries are off) ends the match with the cause "connection lost".
 - A `match_found` with `resumed` true while idle (for example after the game was restarted) starts following that match like a new pairing. One for another match than the current one replaces it.
 - A `game_over` with `missed` true for a match the client was not following is reported once, for the main screen. A `game_over` for the match it has just finished is ignored.
+- While reconnecting during a match, the player can leave it (`MatchmakingClient.LeaveMatch`). The server is told nothing, and the match goes on there. If the connection comes back while the server still has it, its resumed `match_found` opens it again; if it ended meanwhile, its `game_over` arrives as a missed result.
+- "Reconnect" or "Retry now" (`NetworkClient.Reconnect`) starts a new connection with the same token without passing through "disconnected", so a match is kept.
+- After a saved login is accepted, the game opens the main screen at the end of that frame, unless a resumed `match_found` in the same batch of messages has opened the game.
 - `OnlineGame.OpponentReturnSecondsLeft` comes from `opponent_disconnected` and from the opponent's entry in `match_state.disconnectMsLeft`, is counted down by the client, and is cleared by `opponent_reconnected`, a `match_state` without it, and `game_over`.
 
 The client's timings are in `ConnectionSettings`.

@@ -75,7 +75,10 @@ public class ClientSupportTests
             await WaitForAsync(connection, states,
                 () => states.Count(e => e.State == ConnectionState.WaitingToReconnect) >= 5);
             Assert.DoesNotContain(states, e => e.State == ConnectionState.Disconnected);
-            Assert.Contains("no limit", states.Last(e => e.State == ConnectionState.WaitingToReconnect).Detail);
+            NetworkEvent waiting = states.Last(e => e.State == ConnectionState.WaitingToReconnect);
+            Assert.Contains("no limit", waiting.Detail);
+            Assert.Equal(states.Count(e => e.State == ConnectionState.WaitingToReconnect), waiting.Retry);
+            Assert.InRange(waiting.RetryDelay.TotalMilliseconds, 16, 24);
 
             // Without a match, the retries already made are over the limit.
             connection.KeepReconnecting = false;

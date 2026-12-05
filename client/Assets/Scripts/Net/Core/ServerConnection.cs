@@ -136,8 +136,8 @@ namespace ChessClient.Net
                         retry = $"Retry {retries} of {_settings.MaxReconnectAttempts}";
                     }
 
-                    Publish(NetworkEvent.StateChanged(ConnectionState.WaitingToReconnect,
-                        $"{result.Reason} {retry} in {delay.TotalSeconds:0.0} s."));
+                    Publish(NetworkEvent.Waiting(
+                        $"{result.Reason} {retry} in {delay.TotalSeconds:0.0} s.", retries, delay));
 
                     await Task.Delay(delay, _stop.Token);
                 }

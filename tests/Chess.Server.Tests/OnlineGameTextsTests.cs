@@ -93,11 +93,21 @@ public class OnlineGameTextsTests
 
     [Theory]
     [InlineData(null, null)]
-    [InlineData(60.0, "Opponent disconnected\n1:00 left to return")]
-    [InlineData(41.2, "Opponent disconnected\n0:42 left to return")]
-    [InlineData(0.0, "Opponent disconnected\n0:00 left to return")]
+    [InlineData(60.0, "Opponent disconnected: 1:00 left to return")]
+    [InlineData(41.2, "Opponent disconnected: 0:42 left to return")]
+    [InlineData(0.0, "Opponent disconnected: 0:00 left to return")]
     public void TheOpponentsReturnTime_IsRoundedUp(double? seconds, string? expected) =>
         Assert.Equal(expected, OnlineGameTexts.OpponentAway(seconds));
+
+    [Theory]
+    [InlineData(ConnectionState.WaitingToReconnect, 3, 1.2, "Retry 3 in 2 s")]
+    [InlineData(ConnectionState.WaitingToReconnect, 3, -0.5, "Retry 3...")]
+    [InlineData(ConnectionState.Connecting, 0, 0.0, "Connecting...")]
+    [InlineData(ConnectionState.Connected, 0, 0.0, "Getting the match back...")]
+    [InlineData(ConnectionState.Disconnected, 0, 0.0, "Not connected")]
+    public void TheReconnectingDetail_FollowsTheConnection(
+        ConnectionState state, int retry, double seconds, string expected) =>
+        Assert.Equal(expected, OnlineGameTexts.ReconnectingDetail(state, retry, seconds));
 
     [Fact]
     public void ACheck_IsSaid()

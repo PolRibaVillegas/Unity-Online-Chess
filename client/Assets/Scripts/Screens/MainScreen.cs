@@ -34,7 +34,7 @@ namespace ChessClient.Screens
 
             _who = UiFactory.CreateLabel(canvas, "", 48f, center, new Vector2(0f, 260f), new Vector2(900f, 100f));
             _status = UiFactory.CreateLabel(canvas, "", 36f, center, new Vector2(0f, 170f), new Vector2(1500f, 70f));
-            _notice = UiFactory.CreateLabel(canvas, "", 30f, center, new Vector2(0f, 110f), new Vector2(1500f, 50f));
+            _notice = UiFactory.CreateLabel(canvas, "", 30f, center, new Vector2(0f, 110f), new Vector2(1700f, 50f));
 
             // Why the last match ended, if the player has just come back from it.
             _notice.text = AppFlow.Instance.TakeMatchNotice() ?? "";
@@ -53,6 +53,7 @@ namespace ChessClient.Screens
             _matchmaking.Changed += Refresh;
             _matchmaking.MatchEnded += OnMatchEnded;
             AppFlow.Instance.SessionUpdated += ShowPlayer;
+            AppFlow.Instance.MatchNoticeChanged += ShowNotice;
 
             ShowPlayer();
             Refresh();
@@ -66,7 +67,18 @@ namespace ChessClient.Screens
                 _matchmaking.MatchEnded -= OnMatchEnded;
             }
 
-            if (AppFlow.Instance != null) AppFlow.Instance.SessionUpdated -= ShowPlayer;
+            if (AppFlow.Instance != null)
+            {
+                AppFlow.Instance.SessionUpdated -= ShowPlayer;
+                AppFlow.Instance.MatchNoticeChanged -= ShowNotice;
+            }
+        }
+
+        // A notice that arrived while this screen is open, such as a result missed while away.
+        private void ShowNotice()
+        {
+            string notice = AppFlow.Instance.TakeMatchNotice();
+            if (_notice != null && notice != null) _notice.text = notice;
         }
 
         private void Update()
