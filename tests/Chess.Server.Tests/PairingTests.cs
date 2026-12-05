@@ -206,7 +206,7 @@ public class PairingTests
     }
 
     [Fact]
-    public async Task OpponentDisconnecting_EndsTheMatchAndFreesThePlayer()
+    public async Task OpponentDisconnecting_KeepsTheMatchAndStartsTheirTimer()
     {
         await using var server = await RunningServer.StartAsync();
         var (first, second) = await PairAsync(server);
@@ -216,14 +216,17 @@ public class PairingTests
             using var timeout = TestClient.Timeout();
             await first.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
 
-            await AssertMatchEndedAsync(second, MatchEndReasons.OpponentDisconnected);
-            Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
-            Assert.True(await JoinAsync(second));
+            await AssertOpponentDisconnectedAsync(second);
+            Assert.Equal(1, server.Matchmaker.ActiveMatchCount);
+
+            // The player who stayed is still in the match.
+            await SendAsync(second, MessageTypes.QueueJoin, "j3");
+            await AssertErrorAsync(second, "j3", ErrorCodes.AlreadyInMatch);
         }
     }
 
     [Fact]
-    public async Task OpponentsLoginBeingReplaced_EndsTheMatch()
+    public async Task OpponentsLoginBeingReplaced_HandsTheSeatOverWithoutTellingThePlayer()
     {
         await using var server = await RunningServer.StartAsync();
         string firstToken = await server.CreateSessionAsync("First");
@@ -235,16 +238,19 @@ public class PairingTests
                 await server.CreateSessionAsync("First"));
 
             Assert.Equal(WebSocketCloseStatusOf(SocketCloseCodes.Replaced), await first.ReceiveCloseAsync());
-            await AssertMatchEndedAsync(second, MatchEndReasons.OpponentDisconnected);
+            MatchFoundPayload found = await ReadAsync<MatchFoundPayload>(replacement, MessageTypes.MatchFound);
+            Assert.True(found.Resumed);
+            Assert.Equal("Second", found.OpponentName);
+            await ReadAsync<MatchStatePayload>(replacement, MessageTypes.MatchState);
 
-            // The replacement is not in the old match, so it can search.
-            Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
-            Assert.True(await JoinAsync(replacement));
+            // Nothing but the ping reply is waiting for the opponent.
+            await second.AssertAnswersPingAsync();
+            Assert.Equal(1, server.Matchmaker.ActiveMatchCount);
         }
     }
 
     [Fact]
-    public async Task OpponentLoggingOut_EndsTheMatch()
+    public async Task OpponentLoggingOut_CountsAsADisconnection()
     {
         await using var server = await RunningServer.StartAsync();
         string firstToken = await server.CreateSessionAsync("First");
@@ -254,13 +260,13 @@ public class PairingTests
         {
             await server.LogOutAsync(firstToken);
 
-            await AssertMatchEndedAsync(second, MatchEndReasons.OpponentDisconnected);
-            Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
+            await AssertOpponentDisconnectedAsync(second);
+            Assert.Equal(1, server.Matchmaker.ActiveMatchCount);
         }
     }
 
     [Fact]
-    public async Task SilentOpponent_EndsTheMatchWhenTheHeartbeatTimesOut()
+    public async Task SilentOpponent_IsDisconnectedWhenTheHeartbeatTimesOut()
     {
         await using var server = await RunningServer.StartAsync(heartbeatTimeout: "00:00:04");
         var (first, second) = await PairAsync(server);
@@ -293,10 +299,10 @@ public class PairingTests
             timeout.Cancel();
             await pinger;
 
-            Assert.Equal(MessageTypes.MatchEnded, message.Type);
-            Assert.True(ProtocolCodec.TryReadPayload(message, out MatchEndedPayload ended));
-            Assert.Equal(MatchEndReasons.OpponentDisconnected, ended.Reason);
-            Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
+            Assert.Equal(MessageTypes.OpponentDisconnected, message.Type);
+            Assert.True(ProtocolCodec.TryReadPayload(message, out OpponentDisconnectedPayload disconnected));
+            Assert.Equal(60_000, disconnected.MsLeft);
+            Assert.Equal(1, server.Matchmaker.ActiveMatchCount);
         }
     }
 
@@ -311,7 +317,7 @@ public class PairingTests
             // The stop may wait for the clients to answer the close, so it runs while they read.
             Task stopping = server.StopAsync();
 
-            // The first message each player gets is the close, never "match_ended".
+            // The first message each player gets is the close, never "opponent_disconnected".
             Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await first.ReceiveCloseAsync());
             Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await second.ReceiveCloseAsync());
             await stopping.WaitAsync(TimeSpan.FromSeconds(10));
@@ -361,10 +367,11 @@ public class PairingTests
         return payload;
     }
 
-    private static async Task AssertMatchEndedAsync(ClientWebSocket client, string reason)
+    private static async Task AssertOpponentDisconnectedAsync(ClientWebSocket client)
     {
-        MatchEndedPayload ended = await ReadAsync<MatchEndedPayload>(client, MessageTypes.MatchEnded);
-        Assert.Equal(reason, ended.Reason);
+        OpponentDisconnectedPayload disconnected =
+            await ReadAsync<OpponentDisconnectedPayload>(client, MessageTypes.OpponentDisconnected);
+        Assert.Equal(60_000, disconnected.MsLeft);
     }
 
     private static async Task AssertErrorAsync(ClientWebSocket client, string id, string code)

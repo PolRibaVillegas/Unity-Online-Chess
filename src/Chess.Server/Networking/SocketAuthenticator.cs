@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Auth;
+using Chess.Server.Matchmaking;
 
 namespace Chess.Server.Networking;
 
@@ -11,17 +12,20 @@ public sealed class SocketAuthenticator
     private readonly IServiceScopeFactory _scopes;
     private readonly AuthGate _gate;
     private readonly AccountConnections _accounts;
+    private readonly Matchmaker _matchmaker;
     private readonly ILogger<SocketAuthenticator> _logger;
 
     public SocketAuthenticator(
         IServiceScopeFactory scopes,
         AuthGate gate,
         AccountConnections accounts,
+        Matchmaker matchmaker,
         ILogger<SocketAuthenticator> logger)
     {
         _scopes = scopes;
         _gate = gate;
         _accounts = accounts;
+        _matchmaker = matchmaker;
         _logger = logger;
     }
 
@@ -69,7 +73,9 @@ public sealed class SocketAuthenticator
             return false;
         }
 
-        if (!_accounts.TryRegister(connection, user))
+        // A match of this account passes to this connection before the earlier one is closed,
+        // so the opponent does not see a disconnection.
+        if (!_accounts.TryRegister(connection, user, () => _matchmaker.ClaimSeat(connection)))
         {
             return false;
         }
@@ -81,6 +87,9 @@ public sealed class SocketAuthenticator
         _logger.LogInformation(
             "Client {ConnectionId} authenticated as user {UserId} ({Username}).",
             connection.Id, user.UserId, user.Username);
+
+        // A match in progress follows "auth_ok", before the reply to any later message.
+        _matchmaker.Resume(connection);
         return true;
     }
 }

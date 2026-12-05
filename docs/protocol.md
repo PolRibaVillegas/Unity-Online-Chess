@@ -29,14 +29,15 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `queue_join` | Client to server | none |
 | `queue_leave` | Client to server | none |
 | `queue_status` | Server to client | `searching` (boolean, required) |
-| `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`, `firstMoveGraceSeconds`), all required |
-| `match_ended` | Server to client | `matchId` and `reason`: `opponent_disconnected` |
+| `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`, `firstMoveGraceSeconds`), all required, and `resumed` (boolean) |
+| `opponent_disconnected` | Server to client | `matchId` and `msLeft` (integer), see [Disconnection](#disconnection) |
+| `opponent_reconnected` | Server to client | `matchId` |
 | `move` | Client to server | `matchId`, `from` and `to` (required), `promotion` (optional) |
 | `request_state` | Client to server | `matchId`, required |
 | `resign`, `draw_offer`, `draw_accept`, `draw_decline` | Client to server | `matchId`, required |
 | `draw_offered` | Server to client | `matchId` and `by`: `white` or `black` |
 | `draw_declined` | Server to client | `matchId` |
-| `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen`, `status` (`ongoing`) and `clocks`, all required, plus `drawOfferBy` while an offer is pending |
+| `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen`, `status` (`ongoing`) and `clocks`, all required, plus `drawOfferBy` while an offer is pending and `disconnectMsLeft` while a player is offline |
 | `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion), `fen` and `clocks` |
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
 | `game_over` | Server to client | `matchId`, `result`, `reason` and `clocks`, see [Game](#game) |
@@ -59,12 +60,29 @@ A match is only held in the server's memory.
 
 - When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
 - The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment and 10 seconds of first-move grace. The clocks start at this moment. After `match_found`, both players get `match_state`, with no `id`.
-- A player in a match cannot join the queue: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
-- No message leaves a match. To give up, a player sends `resign` (see [Game](#game)). Losing the connection still drops the match, as described below.
-- If a player's connection starts closing (closed, silent for 15 seconds, replaced, logged out, shutdown), the opponent gets `match_ended` with `opponent_disconnected`, unless the time had already run out (see [Clocks](#clocks)). The match is not kept for a reconnect.
-- After `match_ended` both players can join the queue again.
+- A player in a match cannot join the queue, also while they are offline and after they return: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
+- No message leaves a match. To give up, a player sends `resign` (see [Game](#game)). Losing the connection does not end the match: see [Disconnection](#disconnection).
+- `match_found` has `resumed` false at pairing, and true when it gives back a match in progress.
 - A player whose connection broke but is not yet dropped can still be paired. Their opponent then gets `opponent_disconnected` within about 15 seconds.
-- In the rare case that sending `match_found` to one player fails right away because that connection is overloaded, the other player can get `match_ended` with `opponent_disconnected` for a `matchId` they never received. A client ignores a `match_ended` for a match it does not know.
+- `match_ended`, sent before protocol version 3, no longer exists.
+
+### Disconnection
+
+A match belongs to the two accounts, not to their connections.
+
+- When a player's connection starts closing (closed, broken, silent for 15 seconds, a message that closes it, logout), that player is offline. A **disconnect timer** of 60 seconds starts, and the opponent gets `opponent_disconnected` with `msLeft` 60000, in whole milliseconds. The client counts it down itself.
+- The 60 seconds start when the server notices the disconnection. For a cable that is pulled, that is up to 15 seconds later (see [Heartbeat](#heartbeat)).
+- The match goes on meanwhile: the clocks run as usual, and the player who stayed can move, resign and offer a draw. An offer stays pending for the offline player.
+- If the offline player logs in again before the timer runs out, the timer stops. Right after their `auth_ok`, before the reply to any later message, they get `match_found` with `resumed` true and `match_state`, then `opponent_disconnected` if the opponent is offline. The opponent gets `opponent_reconnected`. Each new disconnection starts a new timer of 60 seconds.
+- If the timer runs out, the opponent wins and gets `game_over` with `abandonment`. If a clock had run out before that, the game ends on time instead. When the server notices late, it judges what happened first.
+- If a player's own send fails, the opponent can get `opponent_disconnected` just before the `move_applied` of that player's last move.
+- `match_state` has `disconnectMsLeft` while a player is offline: `white` and `black`, each present only for an offline player, with the time they have left to return. A returning player's own timer is not in the `match_state` they get.
+- **A newer login of the same account** (code 4001 for the older connection) takes over the seat at once. The new connection gets `match_found` with `resumed` true and `match_state` after its `auth_ok`. The opponent is told nothing, and no timer starts. Anything the older connection sends after that is ignored.
+- While the server is stopping, nobody is told about disconnections, and the matches are dropped.
+- Not yet handled:
+  - Both players offline at the same time (Phase 7 step 2).
+  - A player who is not told the result of a game that ended while they were offline, or in the moment between a new login and its `match_found` (Phase 7 step 3).
+  - The client: it does not handle `opponent_disconnected`, `opponent_reconnected` or a resumed `match_found` yet, and still ends the match when its connection is lost (Phase 7 step 4).
 
 ## Game
 
@@ -78,7 +96,7 @@ The server holds the position and decides every move. Squares are lowercase name
 - `request_state` is answered with `match_state`, which copies the `id`.
 - `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history.
 
-When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. When the time runs out, they get `game_over` alone. The match is removed at once, with no `match_ended`, and both players can join the queue again.
+When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. When the time runs out, they get `game_over` alone. The match is removed at once, and both players can join the queue again. Only players who are connected get these messages.
 
 | `result` | `reason` |
 |---|---|
@@ -88,6 +106,7 @@ When a move ends the game, both players get `move_applied` and then `game_over`,
 | `draw` | `timeout_insufficient_material` |
 | `white` or `black` (the winner) | `resignation` |
 | `draw` | `draw_agreement` |
+| `white` or `black` (the winner) | `abandonment`: the opponent stayed offline for 60 seconds |
 
 The repetition and 50-move draws are applied by the server; no player has to claim them.
 
@@ -116,7 +135,7 @@ Only the server measures time. `clocks` holds `white` and `black`, each with `ms
 - A player loses on `timeout` when their time reaches 0. If the opponent cannot possibly checkmate, it is a draw with `timeout_insufficient_material`.
 - A move that arrives after the time has run out is not applied. There is no `move_rejected`: both players get `game_over`.
 - A `request_state`, `resign` or draw message for that match that finds the time run out ends the game first: both get `game_over`, and the sender then gets an `error` with `no_match`. A `queue_join` also ends it first, and then queues the sender.
-- A connection that closes after the time has run out does not count as a disconnection: the opponent gets `game_over`, not `match_ended`.
+- A connection that closes after the time has run out does not count as a disconnection: the opponent gets `game_over`, not `opponent_disconnected`.
 - There is no periodic clock message. A client counts down between messages and can send `request_state`.
 
 ### Test time
@@ -164,7 +183,7 @@ A client opens the WebSocket only when it has a session token from the HTTP logi
 - Until `auth` succeeds, the server accepts only `auth` and `ping`. Other known or unknown types get the `not_authenticated` error. A message that cannot be read still gets `invalid_message`.
 - A connection that has not authenticated within 10 seconds is closed, even if it sends `ping`.
 - A second `auth` on an authenticated connection gets `already_authenticated`.
-- An account has one connection. A newer one closes the older one with 4001. The older session stays valid.
+- An account has one connection. A newer one closes the older one with 4001, and takes over its match (see [Disconnection](#disconnection)). The older session stays valid.
 - Logout closes the connection that uses that session. Other sessions of the account are not affected.
 - Expiry is checked only on `auth`. A session that expires while connected stays connected until the next connection.
 - `protocolVersion` is logged when it differs from the server's, and is not rejected yet.

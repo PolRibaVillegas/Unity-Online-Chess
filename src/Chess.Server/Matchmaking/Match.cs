@@ -323,6 +323,29 @@ public sealed class Match
         return ActionVerdict.DrawDeclined;
     }
 
+    /// <summary>
+    /// Ends the game because the player of this color left and did not return in time: the other player wins.
+    /// The game is judged at the moment the time to return ran out, which can be earlier than now if a
+    /// timer was late. If a clock had run out before that moment, the game ends on time instead.
+    /// </summary>
+    /// <param name="at">A timestamp of this match's time provider, no later than now.</param>
+    public ActionVerdict Abandon(PlayerColor leaver, long at)
+    {
+        if (CheckFlag(at))
+        {
+            return ActionVerdict.TimeUp;
+        }
+
+        if (IsOver)
+        {
+            return ActionVerdict.NoOffer;
+        }
+
+        string winner = leaver == PlayerColor.White ? GameResults.Black : GameResults.White;
+        End(winner, GameOverReasons.Abandonment, at);
+        return ActionVerdict.GameEnded;
+    }
+
     // Stops the clocks where they are and records how the game ended.
     private void End(string result, string reason, long now)
     {

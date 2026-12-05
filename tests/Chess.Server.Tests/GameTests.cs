@@ -477,15 +477,28 @@ public class GameTests
     [Theory]
     [InlineData(WebSocketMessageType.Binary, 3)]
     [InlineData(WebSocketMessageType.Text, 9000)]
-    public async Task AMessageThatClosesTheConnection_DropsTheMatchCleanly(WebSocketMessageType kind, int length)
+    public async Task AMessageThatClosesTheConnection_CountsAsADisconnection(WebSocketMessageType kind, int length)
     {
         await using Game game = await StartAsync();
 
         await game.White.SendBytesAsync(Enumerable.Repeat((byte)'a', length).ToArray(), kind);
 
-        MatchEndedPayload ended = await ReadAsync<MatchEndedPayload>(game.Black, MessageTypes.MatchEnded);
-        Assert.Equal(MatchEndReasons.OpponentDisconnected, ended.Reason);
+        OpponentDisconnectedPayload disconnected =
+            await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
+        Assert.Equal(game.MatchId, disconnected.MatchId);
+        Assert.Equal(1, game.Server.Matchmaker.ActiveMatchCount);
+
+        // Nobody came back within the time: Black wins.
+        game.Time.Advance(Matchmaker.DisconnectLimit);
+        await AssertGameOverForAsync(game.Black, GameResults.Black, GameOverReasons.Abandonment);
         Assert.Equal(0, game.Server.Matchmaker.ActiveMatchCount);
+    }
+
+    private static async Task AssertGameOverForAsync(ClientWebSocket player, string result, string reason)
+    {
+        GameOverPayload over = await ReadAsync<GameOverPayload>(player, MessageTypes.GameOver);
+        Assert.Equal(result, over.Result);
+        Assert.Equal(reason, over.Reason);
     }
 
     private static Task ActAsync(ClientWebSocket player, string type, string matchId, string id = "act") =>

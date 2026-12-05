@@ -122,6 +122,23 @@ namespace Chess.Protocol.Messages
 
         [JsonProperty("clocks", Required = Required.Always)]
         public ClocksPayload Clocks { get; set; }
+
+        /// <summary>The disconnect timers of the players who are offline, or null when both are connected.</summary>
+        [JsonProperty("disconnectMsLeft", NullValueHandling = NullValueHandling.Ignore)]
+        public DisconnectTimersPayload DisconnectMsLeft { get; set; }
+    }
+
+    /// <summary>
+    /// For each offline player, the time they have left to return, in whole milliseconds.
+    /// Null for a player who is connected.
+    /// </summary>
+    public sealed class DisconnectTimersPayload
+    {
+        [JsonProperty("white", NullValueHandling = NullValueHandling.Ignore)]
+        public long? White { get; set; }
+
+        [JsonProperty("black", NullValueHandling = NullValueHandling.Ignore)]
+        public long? Black { get; set; }
     }
 
     public static class MatchStatuses
@@ -215,5 +232,8 @@ namespace Chess.Protocol.Messages
 
         public const string Resignation = "resignation";
         public const string DrawAgreement = "draw_agreement";
+
+        /// <summary>A player disconnected and did not return in time; the other player wins.</summary>
+        public const string Abandonment = "abandonment";
     }
 }

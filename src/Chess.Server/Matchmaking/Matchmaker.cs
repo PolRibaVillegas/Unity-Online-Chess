@@ -1,6 +1,7 @@
 using Chess.Core;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
+using Chess.Server.Auth;
 using Chess.Server.Networking;
 
 namespace Chess.Server.Matchmaking;
@@ -23,7 +24,7 @@ public enum ActionOutcome
     /// <summary>It was carried out, and the messages are sent.</summary>
     Done,
 
-    /// <summary>The player is not in that match, or it has just ended on time.</summary>
+    /// <summary>The player is not in that match, or it has just ended on time or by abandonment.</summary>
     NoMatch,
 
     OfferNotAllowed,
@@ -33,11 +34,21 @@ public enum ActionOutcome
 /// <summary>
 /// Runs the queue and the matches. One lock covers both, so a player is never in the queue
 /// and in a match at once, and a connection that ends is removed from both together.
+/// <para>
+/// A match belongs to the two accounts, not to their connections. When a player's connection ends,
+/// they keep their seat and a disconnect timer starts; if they do not log in again before it runs out,
+/// the other player wins. A newer connection of the same account takes the seat over.
+/// </para>
 /// </summary>
 public sealed class Matchmaker
 {
+    /// <summary>How long a disconnected player has to come back before the other player wins.</summary>
+    public static readonly TimeSpan DisconnectLimit = TimeSpan.FromSeconds(60);
+
     private readonly object _lock = new();
-    private readonly Dictionary<ClientConnection, MatchRoom> _matches = new();
+
+    // Both players of each match, by account.
+    private readonly Dictionary<int, MatchRoom> _rooms = new();
     private readonly MatchmakingQueue _queue;
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
@@ -71,14 +82,14 @@ public sealed class Matchmaker
         }
     }
 
-    /// <summary>Number of matches in progress.</summary>
+    /// <summary>Number of matches in progress, including those with a player offline.</summary>
     public int ActiveMatchCount
     {
         get
         {
             lock (_lock)
             {
-                return _matches.Count / 2;
+                return _rooms.Count / 2;
             }
         }
     }
@@ -91,7 +102,7 @@ public sealed class Matchmaker
     {
         lock (_lock)
         {
-            if (_matches.TryGetValue(connection, out MatchRoom? room) && !EndIfTimeIsUp(room))
+            if (connection.User is { } user && _rooms.TryGetValue(user.UserId, out MatchRoom? room) && !EndIfDue(room))
             {
                 return JoinOutcome.AlreadyInMatch;
             }
@@ -123,19 +134,25 @@ public sealed class Matchmaker
     /// <summary>
     /// Plays a move. An applied move goes to both players, followed by "game_over" if it ends the game.
     /// A refused one is answered with "move_rejected" and "match_state", and the opponent sees nothing.
-    /// A move that arrives after the time has run out is not applied: both get "game_over" only.
+    /// A move that arrives after the game was decided by time or by a disconnect timer is not applied:
+    /// both get "game_over" only.
     /// Returns false, and sends nothing, if the player is not in the match the message names.
     /// </summary>
     public bool Move(ClientConnection connection, string? requestId, MovePayload move)
     {
         lock (_lock)
         {
-            if (!_matches.TryGetValue(connection, out MatchRoom? room) || room.Match.Id != move.MatchId)
+            if (!TryGetPlayer(connection, move.MatchId, out MatchRoom? room, out Seat? seat))
             {
                 return false;
             }
 
-            MoveVerdict verdict = room.Match.TryMove(room.ColorOf(connection), move.From, move.To, move.Promotion);
+            if (EndIfDue(room))
+            {
+                return true;
+            }
+
+            MoveVerdict verdict = room.Match.TryMove(seat.Color, move.From, move.To, move.Promotion);
             if (verdict == MoveVerdict.TimeUp)
             {
                 Finish(room);
@@ -144,16 +161,16 @@ public sealed class Matchmaker
 
             if (verdict != MoveVerdict.Applied)
             {
-                Reject(room, connection, requestId, verdict);
+                Reject(room, seat, requestId, verdict);
                 return true;
             }
 
-            ClientConnection opponent = room.OpponentOf(connection);
+            Seat opponent = room.OpponentOf(seat);
             MoveAppliedPayload applied = room.Match.LastMove();
             GameOverPayload? over = room.Match.Result();
 
             // A finished match is removed before anything is sent, so that a send that fails
-            // cannot report it to the other player as a disconnection.
+            // cannot start a disconnect timer in it.
             if (over != null)
             {
                 End(room);
@@ -161,22 +178,16 @@ public sealed class Matchmaker
             }
             else
             {
-                ScheduleFlag(room);
+                Schedule(room);
             }
 
-            Send(connection, MessageTypes.MoveApplied, requestId, applied);
-
-            // While the game goes on, a failed send ends the match, and the opponent has then been told.
-            if (over == null && room.Ended)
-            {
-                return true;
-            }
-
-            Send(opponent, MessageTypes.MoveApplied, null, applied);
+            // A failed send takes that player offline, and the other one is told; the rest still goes out.
+            SendTo(seat, MessageTypes.MoveApplied, requestId, applied);
+            SendTo(opponent, MessageTypes.MoveApplied, null, applied);
             if (over != null)
             {
-                Send(connection, MessageTypes.GameOver, null, over);
-                Send(opponent, MessageTypes.GameOver, null, over);
+                SendTo(seat, MessageTypes.GameOver, null, over);
+                SendTo(opponent, MessageTypes.GameOver, null, over);
             }
 
             return true;
@@ -184,19 +195,19 @@ public sealed class Matchmaker
     }
 
     /// <summary>
-    /// Answers "request_state". Returns false if the player is not in that match. If its time has run
-    /// out, both players get "game_over" and the answer is false too.
+    /// Answers "request_state". Returns false if the player is not in that match. If the game has just
+    /// been decided by time or by a disconnect timer, both players get "game_over" and the answer is false too.
     /// </summary>
     public bool SendState(ClientConnection connection, string? requestId, string matchId)
     {
         lock (_lock)
         {
-            if (!_matches.TryGetValue(connection, out MatchRoom? room) || room.Match.Id != matchId || EndIfTimeIsUp(room))
+            if (!TryGetPlayer(connection, matchId, out MatchRoom? room, out Seat? seat) || EndIfDue(room))
             {
                 return false;
             }
 
-            Send(connection, MessageTypes.MatchState, requestId, room.Match.State());
+            SendTo(seat, MessageTypes.MatchState, requestId, StateFor(room));
             return true;
         }
     }
@@ -211,12 +222,12 @@ public sealed class Matchmaker
     {
         lock (_lock)
         {
-            if (!_matches.TryGetValue(connection, out MatchRoom? room) || room.Match.Id != matchId)
+            if (!TryGetPlayer(connection, matchId, out MatchRoom? room, out Seat? seat) || EndIfDue(room))
             {
                 return ActionOutcome.NoMatch;
             }
 
-            PlayerColor color = room.ColorOf(connection);
+            PlayerColor color = seat.Color;
             ActionVerdict verdict = type switch
             {
                 MessageTypes.Resign => room.Match.Resign(color),
@@ -238,12 +249,12 @@ public sealed class Matchmaker
 
                 case ActionVerdict.DrawOffered:
                     string by = color == PlayerColor.White ? MatchColors.White : MatchColors.Black;
-                    Tell(room, connection, requestId, MessageTypes.DrawOffered,
+                    Tell(room, seat, requestId, MessageTypes.DrawOffered,
                         new DrawOfferedPayload { MatchId = matchId, By = by });
                     return ActionOutcome.Done;
 
                 case ActionVerdict.DrawDeclined:
-                    Tell(room, connection, requestId, MessageTypes.DrawDeclined,
+                    Tell(room, seat, requestId, MessageTypes.DrawDeclined,
                         new DrawDeclinedPayload { MatchId = matchId });
                     return ActionOutcome.Done;
 
@@ -257,9 +268,78 @@ public sealed class Matchmaker
     }
 
     /// <summary>
+    /// Called while a connection is being registered for its account, after it has its user and before
+    /// the account's earlier connection is closed. If the account has a match, this connection takes
+    /// the seat, silently: the earlier connection's end then changes nothing, and the opponent is not told.
+    /// The seat gets no news until <see cref="Resume"/> has sent it the match.
+    /// </summary>
+    public void ClaimSeat(ClientConnection connection)
+    {
+        lock (_lock)
+        {
+            if (_stopping || connection.IsClosing || connection.User is not { } user
+                || !_rooms.TryGetValue(user.UserId, out MatchRoom? room))
+            {
+                return;
+            }
+
+            Seat seat = room.SeatOf(user.UserId);
+            if (seat.Connection == connection)
+            {
+                return;
+            }
+
+            bool handover = seat.Connection != null;
+            seat.Connection = connection;
+            seat.Ready = false;
+            _logger.LogInformation(
+                handover
+                    ? "Match {MatchId}: a newer connection of user {UserId} takes over the seat."
+                    : "Match {MatchId}: user {UserId} is back.",
+                room.Match.Id, user.UserId);
+        }
+    }
+
+    /// <summary>
+    /// Called after "auth_ok" has been queued. If this connection holds a seat that has not been sent
+    /// the match yet, it gets "match_found" (resumed) and "match_state", then "opponent_disconnected"
+    /// if the opponent is offline. A player who was offline is then back, and the opponent gets
+    /// "opponent_reconnected".
+    /// </summary>
+    public void Resume(ClientConnection connection)
+    {
+        lock (_lock)
+        {
+            if (_stopping || connection.User is not { } user || !_rooms.TryGetValue(user.UserId, out MatchRoom? room))
+            {
+                return;
+            }
+
+            Seat seat = room.SeatOf(user.UserId);
+
+            // The match may have started after ClaimSeat, with the account's older connection, which was
+            // then closed. This connection is the account's newest (registrations run one at a time), so it takes the seat.
+            if (seat.Connection == null && !connection.IsClosing)
+            {
+                seat.Connection = connection;
+                seat.Ready = false;
+                _logger.LogInformation(
+                    "Match {MatchId}: user {UserId} is back.", room.Match.Id, user.UserId);
+            }
+
+            if (seat.Connection != connection || seat.Ready || EndIfDue(room))
+            {
+                return;
+            }
+
+            Introduce(room, seat, resumed: true);
+        }
+    }
+
+    /// <summary>
     /// Called when the server starts to stop, before the connections are closed. From then on a
-    /// connection that ends does not tell its opponent, because the opponent's connection is closing
-    /// too and its client must see the lost connection, not "opponent disconnected".
+    /// connection that ends drops its match without telling the opponent, because the opponent's
+    /// connection is closing too and its client must see the lost connection.
     /// </summary>
     public void BeginShutdown()
     {
@@ -270,8 +350,10 @@ public sealed class Matchmaker
     }
 
     /// <summary>
-    /// Removes a connection that is closing or has ended from the queue and from its match, and tells
-    /// the opponent, unless the server is stopping. Safe to call again for the same connection.
+    /// Removes a connection that is closing or has ended from the queue. If it was playing a match,
+    /// the player goes offline: their disconnect timer starts and the opponent gets "opponent_disconnected".
+    /// If the game was already decided (a clock or a disconnect timer had run out), it ends instead.
+    /// Safe to call again for the same connection, and does nothing for a connection whose seat was taken over.
     /// </summary>
     public void ConnectionEnded(ClientConnection connection)
     {
@@ -279,42 +361,144 @@ public sealed class Matchmaker
         {
             _queue.Remove(connection);
 
-            if (!_matches.TryGetValue(connection, out MatchRoom? room))
+            if (connection.User is not { } user || !_rooms.TryGetValue(user.UserId, out MatchRoom? room))
             {
                 return;
             }
 
-            // Time that ran out before the connection ended decides the game.
-            if (!_stopping && EndIfTimeIsUp(room))
+            Seat seat = room.SeatOf(user.UserId);
+            if (seat.Connection != connection)
             {
                 return;
             }
 
-            End(room);
-            if (!_stopping)
+            if (_stopping)
             {
-                SendMatchEnded(room.OpponentOf(connection), room, MatchEndReasons.OpponentDisconnected);
+                End(room);
+                return;
             }
+
+            seat.Connection = null;
+            seat.Ready = false;
+
+            // A game already decided by time is reported as such.
+            if (EndIfDue(room))
+            {
+                return;
+            }
+
+            // A player whose new connection failed before getting the match was still counting down,
+            // and the opponent was never told they were back.
+            if (seat.OfflineSince != null)
+            {
+                return;
+            }
+
+            seat.OfflineSince = _time.GetTimestamp();
+            _logger.LogInformation(
+                "Match {MatchId}: user {UserId} disconnected and has {Seconds} seconds to return.",
+                room.Match.Id, user.UserId, DisconnectLimit.TotalSeconds);
+            Schedule(room);
+            SendTo(room.OpponentOf(seat), MessageTypes.OpponentDisconnected, null,
+                new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = Milliseconds(DisconnectLimit) });
+        }
+    }
+
+    // Called with the lock held. The room and seat of a ready connection in the named match.
+    private bool TryGetPlayer(
+        ClientConnection connection, string matchId,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out MatchRoom? room,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out Seat? seat)
+    {
+        seat = null;
+        if (connection.User is not { } user || !_rooms.TryGetValue(user.UserId, out room) || room.Match.Id != matchId)
+        {
+            room = null;
+            return false;
+        }
+
+        seat = room.SeatOf(user.UserId);
+        return seat.Connection == connection && seat.Ready;
+    }
+
+    // Called with the lock held. Sends "match_found" and "match_state" to the seat's connection, which
+    // makes it ready, then settles who is offline.
+    private void Introduce(MatchRoom room, Seat seat, bool resumed)
+    {
+        if (room.Ended || seat.Connection is not { } connection)
+        {
+            return;
+        }
+
+        SendMatchFound(room, seat, connection, resumed);
+
+        // The player's own timer stops as soon as they have the match, so it is not shown to them.
+        Send(connection, MessageTypes.MatchState, null, StateFor(room, receiver: seat));
+
+        // A send that failed has ended the connection, and the seat is offline again.
+        if (room.Ended || seat.Connection != connection)
+        {
+            return;
+        }
+
+        seat.Ready = true;
+        Seat opponent = room.OpponentOf(seat);
+
+        // Read now: if telling the opponent below fails, their connection ends, and that already
+        // sends this player "opponent_disconnected".
+        bool opponentWasOffline = opponent.OfflineSince != null;
+
+        if (seat.OfflineSince != null)
+        {
+            seat.OfflineSince = null;
+            _logger.LogInformation("Match {MatchId}: user {UserId} has returned.", room.Match.Id, seat.UserId);
+            Schedule(room);
+            SendTo(opponent, MessageTypes.OpponentReconnected, null,
+                new OpponentReconnectedPayload { MatchId = room.Match.Id });
+        }
+
+        if (opponentWasOffline && opponent.OfflineSince is long since)
+        {
+            SendTo(seat, MessageTypes.OpponentDisconnected, null,
+                new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = OfflineMsLeft(since) });
         }
     }
 
     // Called with the lock held. Sends the same news to both players of a match that goes on.
-    private static void Tell(
-        MatchRoom room, ClientConnection sender, string? requestId, string type, object payload)
+    private static void Tell(MatchRoom room, Seat sender, string? requestId, string type, object payload)
     {
-        ClientConnection opponent = room.OpponentOf(sender);
-        Send(sender, type, requestId, payload);
-
-        // A failed send ends the match, and the opponent has then been told.
-        if (!room.Ended)
-        {
-            Send(opponent, type, null, payload);
-        }
+        SendTo(sender, type, requestId, payload);
+        SendTo(room.OpponentOf(sender), type, null, payload);
     }
 
-    // Called with the lock held. True if the match ended because its time ran out.
-    private bool EndIfTimeIsUp(MatchRoom room)
+    // Called with the lock held. Ends the game if it has been decided by a disconnect timer or a clock
+    // that ran out, whichever came first, and returns true if so.
+    private bool EndIfDue(MatchRoom room)
     {
+        long now = _time.GetTimestamp();
+        Seat? leaver = null;
+        long leaverDeadline = long.MaxValue;
+        foreach (Seat seat in room.Seats)
+        {
+            if (seat.OfflineSince is long since)
+            {
+                long deadline = since + Timestamps(DisconnectLimit);
+                if (deadline <= now && deadline < leaverDeadline)
+                {
+                    leaver = seat;
+                    leaverDeadline = deadline;
+                }
+            }
+        }
+
+        // Judged at the deadline, so a clock that ran out before it still wins on time.
+        if (leaver != null
+            && room.Match.Abandon(leaver.Color, leaverDeadline) is ActionVerdict.GameEnded or ActionVerdict.TimeUp)
+        {
+            Finish(room);
+            return true;
+        }
+
         if (!room.Match.CheckFlag())
         {
             return false;
@@ -330,65 +514,75 @@ public sealed class Matchmaker
         GameOverPayload over = room.Match.Result()!;
         End(room);
         LogResult(over);
-        Send(room.White, MessageTypes.GameOver, null, over);
-        Send(room.Black, MessageTypes.GameOver, null, over);
+        SendTo(room.White, MessageTypes.GameOver, null, over);
+        SendTo(room.Black, MessageTypes.GameOver, null, over);
     }
 
     private void LogResult(GameOverPayload over) =>
         _logger.LogInformation(
             "Match {MatchId} result: {Result} ({Reason}).", over.MatchId, over.Result, over.Reason);
 
-    // Called with the lock held.
-    private void ScheduleFlag(MatchRoom room)
+    // Called with the lock held. Sets the timer to the next flag fall or disconnect deadline.
+    private void Schedule(MatchRoom room)
     {
-        if (room.Match.TimeUntilFlag() is TimeSpan left)
+        TimeSpan? next = room.Match.TimeUntilFlag();
+        long now = _time.GetTimestamp();
+        foreach (Seat seat in room.Seats)
+        {
+            if (seat.OfflineSince is long since)
+            {
+                TimeSpan left = DisconnectLimit - _time.GetElapsedTime(since, now);
+                if (next == null || left < next)
+                {
+                    next = left;
+                }
+            }
+        }
+
+        if (next is TimeSpan due)
         {
             // Whole milliseconds, rounded up: a timer drops fractions and would fire too early.
-            var due = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(left.TotalMilliseconds)));
-            room.FlagTimer?.Change(due, Timeout.InfiniteTimeSpan);
+            var delay = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(due.TotalMilliseconds)));
+            room.Timer?.Change(delay, Timeout.InfiniteTimeSpan);
         }
     }
 
-    private void OnFlagTimer(MatchRoom room)
+    private void OnTimer(MatchRoom room)
     {
         try
         {
             lock (_lock)
             {
-                // The timer can fire just after the match ended, or after a move restarted it.
+                // The timer can fire just after the match ended, or after something restarted it.
                 if (_stopping || room.Ended)
                 {
                     return;
                 }
 
-                if (!EndIfTimeIsUp(room))
+                if (!EndIfDue(room))
                 {
-                    ScheduleFlag(room);
+                    Schedule(room);
                 }
             }
         }
         // An exception on a timer thread would stop the whole server.
         catch (Exception exception)
         {
-            _logger.LogError(exception, "Match {MatchId}: the flag timer failed.", room.Match.Id);
+            _logger.LogError(exception, "Match {MatchId}: the timer failed.", room.Match.Id);
         }
     }
 
     // Called with the lock held.
-    private void Reject(MatchRoom room, ClientConnection sender, string? requestId, MoveVerdict verdict)
+    private void Reject(MatchRoom room, Seat sender, string? requestId, MoveVerdict verdict)
     {
         _logger.LogInformation("Match {MatchId}: a move was rejected ({Verdict}).", room.Match.Id, verdict);
 
         string reason = verdict == MoveVerdict.NotYourTurn
             ? MoveRejectReasons.NotYourTurn
             : MoveRejectReasons.IllegalMove;
-        Send(sender, MessageTypes.MoveRejected, requestId,
+        SendTo(sender, MessageTypes.MoveRejected, requestId,
             new MoveRejectedPayload { MatchId = room.Match.Id, Reason = reason });
-
-        if (!room.Ended)
-        {
-            Send(sender, MessageTypes.MatchState, null, room.Match.State());
-        }
+        SendTo(sender, MessageTypes.MatchState, null, StateFor(room));
     }
 
     // Called with the lock held.
@@ -398,38 +592,26 @@ public sealed class Matchmaker
         while (_queue.TryTakePair(out ClientConnection? first, out ClientConnection? second))
         {
             bool firstIsWhite = _random.FirstPlayerIsWhite();
+            ClientConnection white = firstIsWhite ? first! : second!;
+            ClientConnection black = firstIsWhite ? second! : first!;
             var room = new MatchRoom(
                 new Match(Guid.NewGuid().ToString("N"), _settings.StartFen, _time, _settings.InitialSeconds),
-                firstIsWhite ? first! : second!,
-                firstIsWhite ? second! : first!);
+                new Seat(PlayerColor.White, white.User!, white),
+                new Seat(PlayerColor.Black, black.User!, black));
 
-            _matches[room.White] = room;
-            _matches[room.Black] = room;
+            _rooms[room.White.UserId] = room;
+            _rooms[room.Black.UserId] = room;
             _logger.LogInformation(
                 "Match {MatchId} started: {White} (white) against {Black} (black). Matches: {Count}",
-                room.Match.Id, room.White.User?.Username, room.Black.User?.Username, _matches.Count / 2);
+                room.Match.Id, room.White.Username, room.Black.Username, _rooms.Count / 2);
 
-            room.FlagTimer = _time.CreateTimer(
-                _ => OnFlagTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            ScheduleFlag(room);
+            room.Timer = _time.CreateTimer(
+                _ => OnTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            Schedule(room);
 
-            // A send that fails can end the match, through ConnectionEnded, before the next one is sent.
-            SendMatchFound(room, room.White);
-            if (!room.Ended)
-            {
-                SendMatchFound(room, room.Black);
-            }
-
-            MatchStatePayload state = room.Match.State();
-            if (!room.Ended)
-            {
-                Send(room.White, MessageTypes.MatchState, null, state);
-            }
-
-            if (!room.Ended)
-            {
-                Send(room.Black, MessageTypes.MatchState, null, state);
-            }
+            // A send that fails takes that player offline at once, with a running disconnect timer.
+            Introduce(room, room.White, resumed: false);
+            Introduce(room, room.Black, resumed: false);
         }
     }
 
@@ -437,10 +619,46 @@ public sealed class Matchmaker
     private void End(MatchRoom room)
     {
         room.Ended = true;
-        room.FlagTimer?.Dispose();
-        _matches.Remove(room.White);
-        _matches.Remove(room.Black);
-        _logger.LogInformation("Match {MatchId} ended. Matches: {Count}", room.Match.Id, _matches.Count / 2);
+        room.Timer?.Dispose();
+        _rooms.Remove(room.White.UserId);
+        _rooms.Remove(room.Black.UserId);
+        _logger.LogInformation("Match {MatchId} ended. Matches: {Count}", room.Match.Id, _rooms.Count / 2);
+    }
+
+    // Called with the lock held. The match's state, with the disconnect timers of the players who are
+    // offline, apart from the receiver's own.
+    private MatchStatePayload StateFor(MatchRoom room, Seat? receiver = null)
+    {
+        MatchStatePayload state = room.Match.State();
+        long? white = room.White != receiver && room.White.OfflineSince is long w ? OfflineMsLeft(w) : null;
+        long? black = room.Black != receiver && room.Black.OfflineSince is long b ? OfflineMsLeft(b) : null;
+        if (white != null || black != null)
+        {
+            state.DisconnectMsLeft = new DisconnectTimersPayload { White = white, Black = black };
+        }
+
+        return state;
+    }
+
+    private long OfflineMsLeft(long since)
+    {
+        TimeSpan left = DisconnectLimit - _time.GetElapsedTime(since);
+        return Milliseconds(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+    }
+
+    // Rounded up, so that 0 means no time at all, like the clocks.
+    private static long Milliseconds(TimeSpan time) => (long)Math.Ceiling(time.TotalMilliseconds);
+
+    // A duration in the time provider's timestamp units.
+    private long Timestamps(TimeSpan duration) => duration.Ticks * _time.TimestampFrequency / TimeSpan.TicksPerSecond;
+
+    // Only to a seat whose connection knows the match.
+    private static void SendTo(Seat seat, string type, string? requestId, object payload)
+    {
+        if (seat.Ready && seat.Connection is { } connection)
+        {
+            Send(connection, type, requestId, payload);
+        }
     }
 
     private static void Send(ClientConnection receiver, string type, string? requestId, object payload) =>
@@ -450,28 +668,25 @@ public sealed class Matchmaker
         connection.Send(ProtocolCodec.Encode(
             MessageTypes.QueueStatus, requestId, new QueueStatusPayload { Searching = searching }));
 
-    private static void SendMatchFound(MatchRoom room, ClientConnection receiver)
+    private static void SendMatchFound(MatchRoom room, Seat seat, ClientConnection receiver, bool resumed)
     {
-        ClientConnection opponent = room.OpponentOf(receiver);
+        Seat opponent = room.OpponentOf(seat);
         var payload = new MatchFoundPayload
         {
             MatchId = room.Match.Id,
-            Color = receiver == room.White ? MatchColors.White : MatchColors.Black,
-            OpponentName = opponent.User!.Username,
-            OpponentElo = opponent.User.Elo,
+            Color = seat.Color == PlayerColor.White ? MatchColors.White : MatchColors.Black,
+            OpponentName = opponent.Username,
+            OpponentElo = opponent.Elo,
             TimeControl = new TimeControlPayload
             {
                 InitialSeconds = room.Match.InitialSeconds,
                 IncrementSeconds = Match.IncrementSeconds,
                 FirstMoveGraceSeconds = Match.FirstMoveGraceSeconds
-            }
+            },
+            Resumed = resumed
         };
 
         // No request id: the server sends it on its own.
-        receiver.Send(ProtocolCodec.Encode(MessageTypes.MatchFound, null, payload));
+        Send(receiver, MessageTypes.MatchFound, null, payload);
     }
-
-    private static void SendMatchEnded(ClientConnection receiver, MatchRoom room, string reason) =>
-        Send(receiver, MessageTypes.MatchEnded, null,
-            new MatchEndedPayload { MatchId = room.Match.Id, Reason = reason });
 }

@@ -14,7 +14,9 @@ public sealed class AccountConnections
     /// Authenticates a connection and closes the account's earlier one.
     /// Returns false, and changes nothing, if the new connection is already closing.
     /// </summary>
-    public bool TryRegister(ClientConnection connection, AuthenticatedUser user)
+    /// <param name="registered">Runs once the connection has its user and before the earlier connection
+    /// is closed, inside this object's lock. The matchmaker uses it to hand the account's seat over.</param>
+    public bool TryRegister(ClientConnection connection, AuthenticatedUser user, Action? registered = null)
     {
         lock (_lock)
         {
@@ -22,6 +24,8 @@ public sealed class AccountConnections
             {
                 return false;
             }
+
+            registered?.Invoke();
 
             if (_byUser.TryGetValue(user.UserId, out ClientConnection? earlier))
             {

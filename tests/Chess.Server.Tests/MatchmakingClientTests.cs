@@ -422,7 +422,7 @@ public class MatchmakingClientTests
     }
 
     [Fact]
-    public async Task OpponentDisconnecting_EndsTheMatch()
+    public async Task OpponentDisconnecting_KeepsTheMatch()
     {
         await using var server = await RunningServer.StartAsync();
         var (first, second) = await PairAsync(server);
@@ -431,9 +431,11 @@ public class MatchmakingClientTests
 
         await first.StopAsync();
 
-        await second.WaitUntilAsync(() => second.Client.State == MatchmakingState.Idle, "the match to end");
-        Assert.Equal(MatchEndCause.OpponentDisconnected, Assert.Single(second.Ended));
-        Assert.True(second.Client.CanSearch);
+        // The server keeps the match for the 60 s the opponent has to return.
+        await second.WaitUntilAsync(() => server.Connections.Count == 1, "the server to see the disconnection");
+        Assert.Equal(1, server.Matchmaker.ActiveMatchCount);
+        Assert.Equal(MatchmakingState.InMatch, second.Client.State);
+        Assert.Empty(second.Ended);
     }
 
     [Fact]

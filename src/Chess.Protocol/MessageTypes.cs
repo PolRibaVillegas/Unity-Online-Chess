@@ -30,6 +30,8 @@ namespace Chess.Protocol
         public const string GameOver = "game_over";
         public const string DrawOffered = "draw_offered";
         public const string DrawDeclined = "draw_declined";
+        public const string OpponentDisconnected = "opponent_disconnected";
+        public const string OpponentReconnected = "opponent_reconnected";
         public const string Error = "error";
     }
 }

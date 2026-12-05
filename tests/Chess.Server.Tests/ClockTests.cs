@@ -43,6 +43,35 @@ public class ClockTests
     }
 
     [Fact]
+    public void Abandoning_GivesTheOtherPlayerTheWinAndStopsTheClocksAtThatMoment()
+    {
+        var time = new FakeTime();
+        var match = new Match("m", time: time);
+        long at = time.GetTimestamp() + Seconds(25).Ticks;
+        time.Advance(Seconds(40));
+
+        Assert.Equal(ActionVerdict.GameEnded, match.Abandon(PlayerColor.White, at));
+
+        GameOverPayload over = match.Result()!;
+        Assert.Equal(GameResults.Black, over.Result);
+        Assert.Equal(GameOverReasons.Abandonment, over.Reason);
+        AssertClock(over.Clocks.White, 285_000, 0);
+        Assert.Null(match.TimeUntilFlag());
+    }
+
+    [Fact]
+    public void Abandoning_AfterTheFlagFell_IsATimeout()
+    {
+        var time = new FakeTime();
+        var match = new Match("m", time: time, initialSeconds: 20);
+        time.Advance(Seconds(60));
+
+        Assert.Equal(ActionVerdict.TimeUp, match.Abandon(PlayerColor.White, time.GetTimestamp()));
+
+        Assert.Equal(GameOverReasons.Timeout, match.Result()!.Reason);
+    }
+
+    [Fact]
     public void AMove_ChargesTheMoverAndStartsTheOtherClock()
     {
         var time = new FakeTime();
