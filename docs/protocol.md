@@ -29,9 +29,8 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `queue_join` | Client to server | none |
 | `queue_leave` | Client to server | none |
 | `queue_status` | Server to client | `searching` (boolean, required) |
-| `match_leave` | Client to server | none |
 | `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`, `firstMoveGraceSeconds`), all required |
-| `match_ended` | Server to client | `matchId` and `reason`: `you_left`, `opponent_left` or `opponent_disconnected` |
+| `match_ended` | Server to client | `matchId` and `reason`: `opponent_disconnected` |
 | `move` | Client to server | `matchId`, `from` and `to` (required), `promotion` (optional) |
 | `request_state` | Client to server | `matchId`, required |
 | `resign`, `draw_offer`, `draw_accept`, `draw_decline` | Client to server | `matchId`, required |
@@ -61,7 +60,7 @@ A match is only held in the server's memory.
 - When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
 - The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment and 10 seconds of first-move grace. The clocks start at this moment. After `match_found`, both players get `match_state`, with no `id`.
 - A player in a match cannot join the queue: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
-- `match_leave` ends the match. The sender gets `match_ended` with `you_left`, copying the request's `id`. The opponent gets `match_ended` with `opponent_left`, with no `id`. Without a match, `match_leave` gets an `error` with `no_match`.
+- No message leaves a match. To give up, a player sends `resign` (see [Game](#game)). Losing the connection still drops the match, as described below.
 - If a player's connection starts closing (closed, silent for 15 seconds, replaced, logged out, shutdown), the opponent gets `match_ended` with `opponent_disconnected`, unless the time had already run out (see [Clocks](#clocks)). The match is not kept for a reconnect.
 - After `match_ended` both players can join the queue again.
 - A player whose connection broke but is not yet dropped can still be paired. Their opponent then gets `opponent_disconnected` within about 15 seconds.
@@ -116,7 +115,7 @@ Only the server measures time. `clocks` holds `white` and `black`, each with `ms
 - Each player has 10 seconds of grace on their first move. It is used up before the main time, and what is left of it is lost with that move. `graceMsLeft` is 10000 for a player whose first turn has not started, and 0 after their first move.
 - A player loses on `timeout` when their time reaches 0. If the opponent cannot possibly checkmate, it is a draw with `timeout_insufficient_material`.
 - A move that arrives after the time has run out is not applied. There is no `move_rejected`: both players get `game_over`.
-- A `request_state` for that match, or a `match_leave`, that finds the time run out ends the game first: both get `game_over`, and the sender then gets an `error` with `no_match`. A `queue_join` also ends it first, and then queues the sender.
+- A `request_state` for that match, or a `resign`, that finds the time run out ends the game first: both get `game_over`, and the sender then gets an `error` with `no_match`. A `queue_join` also ends it first, and then queues the sender.
 - A connection that closes after the time has run out does not count as a disconnection: the opponent gets `game_over`, not `match_ended`.
 - There is no periodic clock message. A client counts down between messages and can send `request_state`.
 
@@ -185,7 +184,7 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
 - It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection with an accepted login.
 - After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection with an accepted login.
 - Messages are not kept while disconnected, because an old request could be wrong after reconnecting.
-- Matchmaking (`MatchmakingClient`): one request is in flight at a time, and the client is `Searching` only after `queue_status` confirms it. Cancelling waits for the reply too. A `match_found` always wins, even over a cancel that is still in flight, and a later `queue_status` with `searching` false is ignored during a match. Leaving a match waits for the server's `match_ended`. An `error` reply to a request frees it, and `no_match` in answer to `match_leave` ends the match. A `match_found` with an unknown color is answered with `match_leave`. Any loss of the connection puts the client back to idle, ending a match with the cause "connection lost", and after reconnecting the player searches again.
+- Matchmaking (`MatchmakingClient`): one request is in flight at a time, and the client is `Searching` only after `queue_status` confirms it. Cancelling waits for the reply too. A `match_found` always wins, even over a cancel that is still in flight, and a later `queue_status` with `searching` false is ignored during a match. An `error` reply to a request frees it. A `match_found` with an unknown color is answered with `resign`. Any loss of the connection puts the client back to idle, ending a match with the cause "connection lost", and after reconnecting the player searches again.
 
 The client's timings are in `ConnectionSettings`.
 

@@ -15,15 +15,13 @@ namespace ChessClient.Net
         /// <summary>The server confirmed that the player is in the queue.</summary>
         Searching,
 
-        /// <summary>Paired, until the game is over or the match is left or ended.</summary>
+        /// <summary>Paired, until the game is over or the match is ended.</summary>
         InMatch
     }
 
     /// <summary>Why a match ended, as seen by this client.</summary>
     public enum MatchEndCause
     {
-        YouLeft,
-        OpponentLeft,
         OpponentDisconnected,
 
         /// <summary>This client lost its connection, so the server ended the match.</summary>
@@ -61,15 +59,15 @@ namespace ChessClient.Net
     }
 
     /// <summary>
-    /// The player's side of matchmaking: searching, cancelling, being paired and leaving the match.
+    /// The player's side of matchmaking: searching, cancelling and being paired.
     /// The game itself is followed by <see cref="OnlineGame"/>; here "game_over" only ends the match.
     /// It sends the requests and follows the server's answers. It does not talk to the network itself:
     /// the owner gives it the message router, a way to send, and the connection state changes.
     /// Use it from one thread (in Unity, the main thread).
     /// <para>
     /// Only one request is in flight at a time, and the state changes when the server answers, so a
-    /// screen can enable its buttons from <see cref="CanSearch"/>, <see cref="CanCancel"/> and
-    /// <see cref="CanLeaveMatch"/>. Losing the connection ends the search or the match, because the
+    /// screen can enable its buttons from <see cref="CanSearch"/> and <see cref="CanCancel"/>.
+    /// Losing the connection ends the search or the match, because the
     /// server removes the player from both; after reconnecting, the player searches again.
     /// </para>
     /// </summary>
@@ -79,8 +77,7 @@ namespace ChessClient.Net
         {
             None,
             Join,
-            Cancel,
-            LeaveMatch
+            Cancel
         }
 
         private readonly Func<string, object, string> _send;
@@ -125,8 +122,6 @@ namespace ChessClient.Net
 
         public bool CanCancel => _connected && State == MatchmakingState.Searching && _pending == Request.None;
 
-        public bool CanLeaveMatch => _connected && State == MatchmakingState.InMatch && _pending == Request.None;
-
         /// <summary>Raised after anything a screen shows changed: the state, a request or the connection.</summary>
         public event Action Changed;
 
@@ -144,12 +139,6 @@ namespace ChessClient.Net
 
         /// <summary>Asks to leave the queue. Returns false, sending nothing, if <see cref="CanCancel"/> is false.</summary>
         public bool Cancel() => CanCancel && StartRequest(MessageTypes.QueueLeave, Request.Cancel);
-
-        /// <summary>
-        /// Asks to leave the match. The match ends when the server says so, not before.
-        /// Returns false, sending nothing, if <see cref="CanLeaveMatch"/> is false.
-        /// </summary>
-        public bool LeaveMatch() => CanLeaveMatch && StartRequest(MessageTypes.MatchLeave, Request.LeaveMatch);
 
         /// <summary>
         /// Tells the client how the connection changed. Only <see cref="ConnectionState.Connected"/> counts as
@@ -220,8 +209,7 @@ namespace ChessClient.Net
             Request request = FinishRequest();
 
             // A match that was found in the meantime wins: the player is no longer in the queue anyway.
-            // A status cannot answer "match_leave".
-            if (State != MatchmakingState.InMatch && request != Request.LeaveMatch)
+            if (State != MatchmakingState.InMatch)
             {
                 State = request == Request.Join && status.Searching
                     ? MatchmakingState.Searching
@@ -238,9 +226,9 @@ namespace ChessClient.Net
             else if (found.Color == MatchColors.Black) isWhite = false;
             else
             {
-                // The server already counts the player as in this match, so leave it instead of staying out of step.
-                _reportProblem($"\"match_found\" has an unknown color \"{found.Color}\"; leaving that match.");
-                _send(MessageTypes.MatchLeave, null);
+                // The server already counts the player as in this match, so resign it instead of staying out of step.
+                _reportProblem($"\"match_found\" has an unknown color \"{found.Color}\"; resigning that match.");
+                _send(MessageTypes.Resign, new MatchActionPayload { MatchId = found.MatchId });
                 return;
             }
 
@@ -260,16 +248,8 @@ namespace ChessClient.Net
 
         private void OnMatchEnded(MatchEndedPayload ended, MessageEnvelope envelope)
         {
-            // The reply to "match_leave" copies its id, so it also frees the request.
-            bool answered = IsAnswerToPendingRequest(envelope);
-            if (answered) FinishRequest();
-
             // The server may report a match this client never heard of (docs/protocol.md): ignore it.
-            if (State != MatchmakingState.InMatch || CurrentMatch.MatchId != ended.MatchId)
-            {
-                if (answered) Changed?.Invoke();
-                return;
-            }
+            if (State != MatchmakingState.InMatch || CurrentMatch.MatchId != ended.MatchId) return;
 
             EndMatch(CauseOf(ended.Reason));
         }
@@ -290,21 +270,7 @@ namespace ChessClient.Net
             if (!IsAnswerToPendingRequest(envelope)) return;
 
             Request request = FinishRequest();
-
-            if (request == Request.LeaveMatch && error.Code == ErrorCodes.NoMatch)
-            {
-                // The server says the match is already over.
-                if (State == MatchmakingState.InMatch)
-                {
-                    EndMatch(MatchEndCause.YouLeft);
-                    return;
-                }
-            }
-            else
-            {
-                _reportProblem($"The server refused \"{request}\" ({error.Code}): {error.Message}");
-            }
-
+            _reportProblem($"The server refused \"{request}\" ({error.Code}): {error.Message}");
             Changed?.Invoke();
         }
 
@@ -320,8 +286,6 @@ namespace ChessClient.Net
         {
             switch (reason)
             {
-                case MatchEndReasons.YouLeft: return MatchEndCause.YouLeft;
-                case MatchEndReasons.OpponentLeft: return MatchEndCause.OpponentLeft;
                 case MatchEndReasons.OpponentDisconnected: return MatchEndCause.OpponentDisconnected;
                 default: return MatchEndCause.Unknown;
             }

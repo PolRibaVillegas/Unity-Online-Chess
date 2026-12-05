@@ -13,7 +13,7 @@ public enum JoinOutcome
     /// <summary>The connection is closing, so nothing was queued.</summary>
     NotSearching,
 
-    /// <summary>The player is in a match and must leave it first. No reply was sent.</summary>
+    /// <summary>The player is in a match and must finish it first. No reply was sent.</summary>
     AlreadyInMatch
 }
 
@@ -117,27 +117,6 @@ public sealed class Matchmaker
         {
             _queue.Remove(connection);
             SendQueueStatus(connection, requestId, false);
-        }
-    }
-
-    /// <summary>
-    /// Ends the player's match. The player gets "match_ended" as the reply and the opponent gets it
-    /// on its own. Returns false, and sends nothing, if the player is not in a match.
-    /// </summary>
-    public bool LeaveMatch(ClientConnection connection, string? requestId)
-    {
-        lock (_lock)
-        {
-            // A game already lost on time cannot be left: it ends with its result instead.
-            if (!_matches.TryGetValue(connection, out MatchRoom? room) || EndIfTimeIsUp(room))
-            {
-                return false;
-            }
-
-            End(room);
-            SendMatchEnded(connection, requestId, room, MatchEndReasons.YouLeft);
-            SendMatchEnded(room.OpponentOf(connection), null, room, MatchEndReasons.OpponentLeft);
-            return true;
         }
     }
 
@@ -314,7 +293,7 @@ public sealed class Matchmaker
             End(room);
             if (!_stopping)
             {
-                SendMatchEnded(room.OpponentOf(connection), null, room, MatchEndReasons.OpponentDisconnected);
+                SendMatchEnded(room.OpponentOf(connection), room, MatchEndReasons.OpponentDisconnected);
             }
         }
     }
@@ -492,7 +471,7 @@ public sealed class Matchmaker
         receiver.Send(ProtocolCodec.Encode(MessageTypes.MatchFound, null, payload));
     }
 
-    private static void SendMatchEnded(ClientConnection receiver, string? requestId, MatchRoom room, string reason) =>
-        Send(receiver, MessageTypes.MatchEnded, requestId,
+    private static void SendMatchEnded(ClientConnection receiver, MatchRoom room, string reason) =>
+        Send(receiver, MessageTypes.MatchEnded, null,
             new MatchEndedPayload { MatchId = room.Match.Id, Reason = reason });
 }

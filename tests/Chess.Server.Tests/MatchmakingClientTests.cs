@@ -124,7 +124,6 @@ public class MatchmakingClientTests
 
         Assert.False(h.Client.Cancel());
         Assert.False(h.Client.Search());
-        Assert.False(h.Client.LeaveMatch());
 
         Assert.Equal(2, h.Sent.Count);
     }
@@ -157,7 +156,7 @@ public class MatchmakingClientTests
         h.Status(cancelId, false);
 
         Assert.Equal(MatchmakingState.InMatch, h.Client.State);
-        Assert.True(h.Client.CanLeaveMatch);
+        Assert.False(h.Client.CanSearch);
         Assert.Single(h.Found);
         Assert.Empty(h.Problems);
     }
@@ -198,8 +197,6 @@ public class MatchmakingClientTests
     }
 
     [Theory]
-    [InlineData(MatchEndReasons.YouLeft, MatchEndCause.YouLeft)]
-    [InlineData(MatchEndReasons.OpponentLeft, MatchEndCause.OpponentLeft)]
     [InlineData(MatchEndReasons.OpponentDisconnected, MatchEndCause.OpponentDisconnected)]
     [InlineData("something new", MatchEndCause.Unknown)]
     public void MatchEnded_GoesIdleWithTheCause(string reason, MatchEndCause cause)
@@ -225,39 +222,6 @@ public class MatchmakingClientTests
 
         Assert.Equal(MatchmakingState.InMatch, h.Client.State);
         Assert.Empty(h.Ended);
-    }
-
-    [Fact]
-    public void LeaveMatch_WaitsForTheServersMatchEnded()
-    {
-        var h = new Harness();
-        h.StartMatch();
-
-        Assert.True(h.Client.LeaveMatch());
-        Assert.Equal(MessageTypes.MatchLeave, h.Sent[0].Type);
-        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
-        Assert.False(h.Client.CanLeaveMatch);
-
-        h.MatchEnded(MatchEndReasons.YouLeft, id: h.LastId);
-
-        Assert.Equal(MatchmakingState.Idle, h.Client.State);
-        Assert.Equal(MatchEndCause.YouLeft, Assert.Single(h.Ended));
-        Assert.True(h.Client.CanSearch);
-    }
-
-    [Fact]
-    public void NoMatchError_ResetsToIdle()
-    {
-        var h = new Harness();
-        h.StartMatch();
-        h.Client.LeaveMatch();
-
-        h.Error(h.LastId, ErrorCodes.NoMatch);
-
-        Assert.Equal(MatchmakingState.Idle, h.Client.State);
-        Assert.Equal(MatchEndCause.YouLeft, Assert.Single(h.Ended));
-        Assert.True(h.Client.CanSearch);
-        Assert.Empty(h.Problems);
     }
 
     [Fact]
@@ -338,7 +302,7 @@ public class MatchmakingClientTests
         Assert.Equal(MatchmakingState.Idle, h.Client.State);
         Assert.Empty(h.Found);
         Assert.Single(h.Problems);
-        Assert.Equal(MessageTypes.MatchLeave, Assert.Single(h.Sent).Type);
+        Assert.Equal(MessageTypes.Resign, Assert.Single(h.Sent).Type);
     }
 
     [Fact]
@@ -455,27 +419,6 @@ public class MatchmakingClientTests
         Assert.Equal(MatchmakingState.Idle, player.Client.State);
         Assert.True(player.Client.CanSearch);
         Assert.Equal(0, server.Queue.Count);
-    }
-
-    [Fact]
-    public async Task LeavingTheMatch_ReturnsBothToIdle_AndTheyCanSearchAgain()
-    {
-        await using var server = await RunningServer.StartAsync();
-        var (first, second) = await PairAsync(server);
-        await using var _1 = first;
-        await using var _2 = second;
-
-        Assert.True(first.Client.LeaveMatch());
-        await first.WaitUntilAsync(() => first.Client.State == MatchmakingState.Idle, "the first player to leave");
-        await second.WaitUntilAsync(() => second.Client.State == MatchmakingState.Idle, "the second player's notice");
-
-        Assert.Equal(MatchEndCause.YouLeft, Assert.Single(first.Ended));
-        Assert.Equal(MatchEndCause.OpponentLeft, Assert.Single(second.Ended));
-        Assert.Equal(0, server.Matchmaker.ActiveMatchCount);
-        Assert.True(first.Client.CanSearch);
-        Assert.True(second.Client.CanSearch);
-        Assert.Empty(first.Problems);
-        Assert.Empty(second.Problems);
     }
 
     [Fact]

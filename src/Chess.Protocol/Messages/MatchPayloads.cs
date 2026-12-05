@@ -47,8 +47,7 @@ namespace Chess.Protocol.Messages
     }
 
     /// <summary>
-    /// Payload of "match_ended". For the player who sent "match_leave" it is the reply and copies the
-    /// request id. For the other player it comes on its own.
+    /// Payload of "match_ended": the match was dropped without a result. The server sends it on its own.
     /// </summary>
     public sealed class MatchEndedPayload
     {
@@ -62,12 +61,6 @@ namespace Chess.Protocol.Messages
 
     public static class MatchEndReasons
     {
-        /// <summary>The receiver sent "match_leave".</summary>
-        public const string YouLeft = "you_left";
-
-        /// <summary>The opponent sent "match_leave".</summary>
-        public const string OpponentLeft = "opponent_left";
-
         /// <summary>The opponent's connection ended, or their login was replaced or logged out.</summary>
         public const string OpponentDisconnected = "opponent_disconnected";
     }

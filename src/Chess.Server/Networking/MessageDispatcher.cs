@@ -80,21 +80,13 @@ public sealed class MessageDispatcher
                 // Any payload is ignored. A repeated join keeps the place and answers with the same status.
                 if (_matchmaker.Join(connection, envelope.Id) == JoinOutcome.AlreadyInMatch)
                 {
-                    SendError(connection, envelope.Id, ErrorCodes.AlreadyInMatch, "Leave the current match first.");
+                    SendError(connection, envelope.Id, ErrorCodes.AlreadyInMatch, "Finish the current match first.");
                 }
 
                 break;
 
             case MessageTypes.QueueLeave:
                 _matchmaker.LeaveQueue(connection, envelope.Id);
-                break;
-
-            case MessageTypes.MatchLeave:
-                if (!_matchmaker.LeaveMatch(connection, envelope.Id))
-                {
-                    SendError(connection, envelope.Id, ErrorCodes.NoMatch, "You are not in a match.");
-                }
-
                 break;
 
             case MessageTypes.Move:

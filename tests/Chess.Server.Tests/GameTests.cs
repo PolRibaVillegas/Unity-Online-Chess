@@ -208,7 +208,7 @@ public class GameTests
     [Theory]
     [InlineData(MessageTypes.Move)]
     [InlineData(MessageTypes.RequestState)]
-    [InlineData(MessageTypes.MatchLeave)]
+    [InlineData(MessageTypes.Resign)]
     public async Task ARequestAfterTheTimeRanOut_EndsTheGameOnTime(string type)
     {
         await using Game game = await StartAsync();
@@ -217,7 +217,9 @@ public class GameTests
 
         object payload = type == MessageTypes.Move
             ? new MovePayload { MatchId = game.MatchId, From = "e2", To = "e4" }
-            : new RequestStatePayload { MatchId = game.MatchId };
+            : type == MessageTypes.Resign
+                ? new MatchActionPayload { MatchId = game.MatchId }
+                : new RequestStatePayload { MatchId = game.MatchId };
         await game.White.SendTextAsync(ProtocolCodec.Encode(type, "late", payload));
 
         await AssertGameOverAsync(game, GameResults.Black, GameOverReasons.Timeout);

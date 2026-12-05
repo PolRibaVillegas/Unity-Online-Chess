@@ -9,7 +9,6 @@ namespace Chess.Protocol
         public const string Echo = "echo";
         public const string QueueJoin = "queue_join";
         public const string QueueLeave = "queue_leave";
-        public const string MatchLeave = "match_leave";
         public const string Move = "move";
         public const string RequestState = "request_state";
         public const string Resign = "resign";

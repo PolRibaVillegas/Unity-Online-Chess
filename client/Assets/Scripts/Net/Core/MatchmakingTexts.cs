@@ -13,15 +13,13 @@ namespace ChessClient.Net
 
         public const string FindMatch = "Find match";
         public const string CancelSearch = "Cancel search";
-        public const string LeaveMatch = "Leave match";
 
-        /// <summary>The label of the one button that starts, cancels or leaves.</summary>
+        /// <summary>The label of the one button that starts or cancels the search.</summary>
         public static string ButtonLabel(MatchmakingState state)
         {
             switch (state)
             {
                 case MatchmakingState.Searching: return CancelSearch;
-                case MatchmakingState.InMatch: return LeaveMatch;
                 default: return FindMatch;
             }
         }
@@ -66,8 +64,6 @@ namespace ChessClient.Net
         {
             switch (cause)
             {
-                case MatchEndCause.YouLeft: return "You left the match.";
-                case MatchEndCause.OpponentLeft: return "Your opponent left the match.";
                 case MatchEndCause.OpponentDisconnected: return "Your opponent disconnected.";
                 case MatchEndCause.ConnectionLost: return "Connection lost. The match ended.";
                 default: return "The match ended.";

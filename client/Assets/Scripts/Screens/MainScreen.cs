@@ -39,7 +39,7 @@ namespace ChessClient.Screens
             // Why the last match ended, if the player has just come back from it.
             _notice.text = AppFlow.Instance.TakeMatchNotice() ?? "";
 
-            // One button that starts the search, cancels it or leaves the match, as the state allows.
+            // One button that starts the search or cancels it, as the state allows.
             _mainButton = UiFactory.CreateButton(
                 canvas, MatchmakingTexts.FindMatch, center, new Vector2(0f, 20f), OnMainButton);
             _mainButtonLabel = _mainButton.GetComponentInChildren<TextMeshProUGUI>();
@@ -88,10 +88,6 @@ namespace ChessClient.Screens
             {
                 _matchmaking.Cancel();
             }
-            else if (_matchmaking.CanLeaveMatch)
-            {
-                _matchmaking.LeaveMatch();
-            }
         }
 
         private void OnMatchEnded(MatchEndCause cause)
@@ -111,7 +107,7 @@ namespace ChessClient.Screens
             _wasSearching = searching;
 
             _mainButtonLabel.text = MatchmakingTexts.ButtonLabel(_matchmaking.State);
-            _mainButton.interactable = _matchmaking.CanSearch || _matchmaking.CanCancel || _matchmaking.CanLeaveMatch;
+            _mainButton.interactable = _matchmaking.CanSearch || _matchmaking.CanCancel;
 
             // The local game is a scene change, which must not happen under a search or a match.
             _localButton.interactable = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy;
