@@ -21,6 +21,9 @@ namespace ChessClient.App
         /// <summary>Null while nobody is logged in.</summary>
         public PlayerSession Session { get; private set; }
 
+        /// <summary>Where the server is: this PC, or the "-server" command-line option.</summary>
+        public ServerAddress Server { get; private set; }
+
         /// <summary>The server connection. It stays across scene changes.</summary>
         public NetworkClient Network { get; private set; }
 
@@ -64,15 +67,22 @@ namespace ChessClient.App
             Instance = host.AddComponent<AppFlow>();
             DontDestroyOnLoad(host);
 
+            // This PC, unless the game was started with "-server host[:port]".
+            Instance.Server = ServerAddress.FromCommandLine(
+                Environment.GetCommandLineArgs(), problem => Debug.LogWarning("[Net] " + problem));
+            if (Instance.Server != ServerAddress.Default)
+                Debug.Log("[Net] Using the server at " + Instance.Server.Http + ".");
+
             // It connects only once there is a session token, which comes from the login screen.
             Instance.Network = host.AddComponent<NetworkClient>();
-            Instance.Auth = new AuthClient(new Uri(NetworkClient.DefaultHttpAddress));
+            Instance.Auth = new AuthClient(new Uri(Instance.Server.Http));
 
             // The editor has its own file, so it and a build can use different logins.
+            // A login saved for another server is not used.
             string file = Application.isEditor ? "saved-login-editor.json" : "saved-login.json";
             Instance._memory = new LoginMemory(
                 Path.Combine(Application.persistentDataPath, file),
-                NetworkClient.DefaultHttpAddress,
+                Instance.Server.Http,
                 problem => Debug.LogWarning("[Login] " + problem));
 
             Instance.Matchmaking = new MatchmakingClient(
@@ -107,7 +117,7 @@ namespace ChessClient.App
             string token = _memory.Restore();
             if (token == null) return false;
 
-            Network.Connect(NetworkClient.DefaultServerAddress, token);
+            Network.Connect(Server.Socket, token);
             return true;
         }
 
@@ -118,7 +128,7 @@ namespace ChessClient.App
             _matchNotice = null;
             Session = new PlayerSession(login.Username, login.Elo);
             _memory.Remember(login.Token, login.ExpiresAt);
-            Network.Connect(NetworkClient.DefaultServerAddress, login.Token);
+            Network.Connect(Server.Socket, login.Token);
             GoToMain();
         }
 

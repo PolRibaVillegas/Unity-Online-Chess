@@ -13,12 +13,6 @@ namespace ChessClient.Net
     /// </summary>
     public sealed class NetworkClient : MonoBehaviour
     {
-        /// <summary>A configurable address arrives with deployment (Phase 10).</summary>
-        public const string DefaultServerAddress = "ws://localhost:5260/ws";
-
-        /// <summary>The same server, for the login requests.</summary>
-        public const string DefaultHttpAddress = "http://localhost:5260";
-
         private ServerConnection _connection;
         private string _address;
         private string _token;
