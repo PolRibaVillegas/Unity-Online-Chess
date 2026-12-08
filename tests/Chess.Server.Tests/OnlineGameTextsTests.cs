@@ -93,9 +93,9 @@ public class OnlineGameTextsTests
 
     [Theory]
     [InlineData(null, null)]
-    [InlineData(60.0, "Opponent disconnected: 1:00 left to return")]
-    [InlineData(41.2, "Opponent disconnected: 0:42 left to return")]
-    [InlineData(0.0, "Opponent disconnected: 0:00 left to return")]
+    [InlineData(60.0, "Opponent disconnected\n1:00 left to return")]
+    [InlineData(41.2, "Opponent disconnected\n0:42 left to return")]
+    [InlineData(0.0, "Opponent disconnected\n0:00 left to return")]
     public void TheOpponentsReturnTime_IsRoundedUp(double? seconds, string? expected) =>
         Assert.Equal(expected, OnlineGameTexts.OpponentAway(seconds));
 

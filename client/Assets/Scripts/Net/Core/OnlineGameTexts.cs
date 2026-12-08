@@ -78,7 +78,7 @@ namespace ChessClient.Net
         }
 
         /// <summary>
-        /// While the opponent is offline, such as "Opponent disconnected: 0:42 left to return",
+        /// While the opponent is offline, such as "Opponent disconnected\n0:42 left to return",
         /// rounded up like the clocks. Null while they are connected.
         /// </summary>
         public static string OpponentAway(double? secondsLeft)
@@ -86,7 +86,7 @@ namespace ChessClient.Net
             if (secondsLeft == null) return null;
 
             int whole = (int)Math.Ceiling(Math.Max(0, secondsLeft.Value));
-            return $"Opponent disconnected: {whole / 60}:{whole % 60:00} left to return";
+            return $"Opponent disconnected\n{whole / 60}:{whole % 60:00} left to return";
         }
 
         public const string RetryNow = "Retry now";

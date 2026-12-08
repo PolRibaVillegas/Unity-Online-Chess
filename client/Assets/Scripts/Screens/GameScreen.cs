@@ -44,6 +44,7 @@ namespace ChessClient.Screens
         private TextMeshProUGUI _drawButtonLabel;
         private GameObject _offerBox;
         private TextMeshProUGUI _opponentAway;
+        private RectTransform _opponentAwayBox;
 
         // Shown while the connection is being restored.
         private RectTransform _reconnectOverlay;
@@ -124,13 +125,10 @@ namespace ChessClient.Screens
             UiFactory.CreateLabel(
                 _canvas, myName + "  vs  " + match.OpponentName + " (Elo " + match.OpponentElo + ")", 36f,
                 new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(1000f, 80f));
-            _opponentAway = UiFactory.CreateLabel(
-                _canvas, "", 32f, new Vector2(0.5f, 1f), new Vector2(0f, -105f), new Vector2(1000f, 50f));
-            _opponentAway.color = new Color(1f, 0.75f, 0.3f);
-
             _hud = new GameHud(_canvas);
             // Made before any dialog is opened, so the dialogs cover it.
             _offerBox = CreateOfferBox();
+            _opponentAwayBox = CreateOpponentAwayBox();
             _picker = new PromotionPicker(_canvas);
             _controller = new GameController(
                 () => _online.Position, () => _online.CanMove,
@@ -212,7 +210,16 @@ namespace ChessClient.Screens
         // Counted down every frame: the retry wait and the opponent's time to return.
         private void ShowConnectionDetails()
         {
-            _opponentAway.text = OnlineGameTexts.OpponentAway(_online.OpponentReturnSecondsLeft) ?? "";
+            string away = OnlineGameTexts.OpponentAway(_online.OpponentReturnSecondsLeft);
+            _opponentAwayBox.gameObject.SetActive(away != null);
+            if (away != null)
+            {
+                _opponentAway.text = away;
+                // Above the draw offer box when both are shown (it is 280 high, 30 from the bottom).
+                _opponentAwayBox.anchoredPosition =
+                    new Vector2(30f, _offerBox.activeSelf ? 320f : 30f);
+            }
+
             if (_reconnectOverlay == null) return;
 
             NetworkClient network = AppFlow.Instance.Network;
@@ -253,6 +260,22 @@ namespace ChessClient.Screens
 
             box.gameObject.SetActive(false);
             return box.gameObject;
+        }
+
+        // In the bottom-left corner, which is free unless the opponent offers a draw.
+        private RectTransform CreateOpponentAwayBox()
+        {
+            Image box = UiFactory.CreatePanel(
+                _canvas, "Opponent away", Vector2.zero, new Vector2(30f, 30f), new Vector2(360f, 130f));
+            box.color = new Color(0.25f, 0.27f, 0.31f);
+
+            var rect = (RectTransform)box.transform;
+            _opponentAway = UiFactory.CreateLabel(
+                rect, "", 32f, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(340f, 120f));
+            _opponentAway.color = new Color(1f, 0.75f, 0.3f);
+
+            box.gameObject.SetActive(false);
+            return rect;
         }
 
         private void OpenResignDialog() =>
