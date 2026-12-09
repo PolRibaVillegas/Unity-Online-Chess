@@ -47,8 +47,13 @@ The normal command, which accepts connections from the laptop:
 ```powershell
 dotnet run --project src/Chess.Server -- --urls=http://0.0.0.0:5260
 ```
-- The first time, Windows Firewall may ask whether to allow `dotnet` to communicate. Allowing it on **private networks** is enough; that is your choice. Rules you add can be removed later in "Windows Defender Firewall > Allow an app through Windows Defender Firewall".
-- If the laptop cannot connect and there was no question, check that the PC's network is set to "Private" in Windows Settings > Network & internet.
+- The laptop can only connect if the PC's firewall lets it in. The server runs as `Chess.Server.exe`, and by default Windows blocks incoming connections to it. Two settings on the PC, both your choice:
+  1. Set the home network to **Private**: Settings > Network & internet > Wi-Fi (or Ethernet) > the network's properties > Network profile type > Private. On a Public network Windows is stricter, and the rule below does not apply.
+  2. Allow the server's port on private networks only. In PowerShell **run as administrator**:
+     ```powershell
+     New-NetFirewallRule -DisplayName "Chess server (test)" -Direction Inbound -Protocol TCP -LocalPort 5260 -Action Allow -Profile Private
+     ```
+- To check from the laptop, with the server running, in PowerShell: `Test-NetConnection <PC> -Port 5260`. `TcpTestSucceeded : True` means it can connect. If it is still False, check that both machines are on the same network (not a guest network, which often blocks machines from seeing each other).
 - Login codes, also the laptop's, are printed in this window.
 - To stop the server: Ctrl+C in this window. Some tests use different settings: stop it and start it with the command the test gives.
 
@@ -206,4 +211,4 @@ Times are approximate: "60 s" starts when the server notices the disconnection.
 
 1. Stop the server with Ctrl+C, close the laptop's game, stop Play mode and close Unity.
 2. If you built again, restore the four files with the command in Part 2 once Unity is fully closed.
-3. If you allowed `dotnet` in the firewall and want to remove it: Windows Defender Firewall > Allow an app through Windows Defender Firewall > find the `dotnet` entries > Remove.
+3. To remove the firewall rule, in PowerShell run as administrator: `Remove-NetFirewallRule -DisplayName "Chess server (test)"`. The network can stay Private: it is the usual setting for a home network.
