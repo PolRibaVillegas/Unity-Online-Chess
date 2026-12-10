@@ -14,7 +14,7 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261129163430_RemoveLoginRequestUsername";
+    public override string LastMigrationId => "20261210131622_AddMatches";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -53,6 +53,62 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Email", "CreatedAt");
 
                 b.ToTable("LoginRequests");
+            });
+
+        modelBuilder.Entity("Chess.Server.Data.MatchRecord", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("BlackEloAfter")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("BlackEloBefore")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("BlackId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("EndedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Moves")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Result")
+                    .IsRequired()
+                    .HasMaxLength(8)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("StartFen")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("WhiteEloAfter")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("WhiteEloBefore")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("WhiteId")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("BlackId");
+
+                b.HasIndex("WhiteId");
+
+                b.ToTable("Matches");
             });
 
         modelBuilder.Entity("Chess.Server.Data.Session", b =>
@@ -123,6 +179,21 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Users");
+            });
+
+        modelBuilder.Entity("Chess.Server.Data.MatchRecord", b =>
+            {
+                b.HasOne("Chess.Server.Data.User", null)
+                    .WithMany()
+                    .HasForeignKey("BlackId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Chess.Server.Data.User", null)
+                    .WithMany()
+                    .HasForeignKey("WhiteId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Chess.Server.Data.Session", b =>

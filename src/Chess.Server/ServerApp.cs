@@ -2,6 +2,7 @@ using Chess.Server.Auth;
 using Chess.Server.Data;
 using Chess.Server.Matchmaking;
 using Chess.Server.Networking;
+using Chess.Server.Rating;
 
 namespace Chess.Server;
 
@@ -27,6 +28,7 @@ public static class ServerApp
         builder.Services.AddSingleton(MatchSettings.Create(
             builder.Configuration[MatchSettings.StartFenKey], builder.Environment.IsDevelopment(),
             builder.Configuration[MatchSettings.InitialSecondsKey]));
+        builder.Services.AddSingleton<MatchRecorder>();
         builder.Services.AddSingleton<Matchmaker>();
         builder.Services.AddSingleton<SocketAuthenticator>();
         builder.Services.AddSingleton<MessageDispatcher>();
