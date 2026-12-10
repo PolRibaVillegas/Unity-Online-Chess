@@ -75,6 +75,18 @@ public sealed class ClientConnection
         }
     }
 
+    /// <summary>Why the connection ended, or null until it has ended completely.</summary>
+    public DisconnectReason? EndReason
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _finished ? _reason ?? DisconnectReason.ConnectionLost : null;
+            }
+        }
+    }
+
     /// <summary>Gives the connection its user. Returns false if it is already closing or has one.</summary>
     public bool TryAuthenticate(AuthenticatedUser user)
     {
@@ -87,13 +99,17 @@ public sealed class ClientConnection
         }
     }
 
-    /// <summary>Queues a message. Safe to call from any thread.</summary>
-    public void Send(string message)
+    /// <summary>
+    /// Queues a message. Returns false if it was dropped because the connection is closing or its queue
+    /// is full (which closes it). A queued message can still be lost if the connection breaks before it is sent.
+    /// Safe to call from any thread.
+    /// </summary>
+    public bool Send(string message)
     {
         lock (_gate)
         {
-            if (_closing || _finished) return;
-            if (_outbound.Writer.TryWrite(message)) return;
+            if (_closing || _finished) return false;
+            if (_outbound.Writer.TryWrite(message)) return true;
 
             _reason ??= DisconnectReason.SendQueueFull;
             _closing = true;
@@ -101,6 +117,7 @@ public sealed class ClientConnection
 
         RaiseClosing();
         _socket.Abort();
+        return false;
     }
 
     /// <summary>

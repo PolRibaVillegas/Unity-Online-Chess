@@ -6,6 +6,6 @@ namespace Chess.Protocol
     /// </summary>
     public static class ProtocolInfo
     {
-        public const int Version = 2;
+        public const int Version = 3;
     }
 }

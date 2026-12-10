@@ -1,3 +1,4 @@
+using Chess.Protocol.Messages;
 using ChessClient.Net;
 
 namespace Chess.Server.Tests;
@@ -62,9 +63,19 @@ public class MatchmakingTextsTests
     }
 
     [Theory]
-    [InlineData(MatchEndCause.OpponentDisconnected, "Your opponent disconnected.")]
-    [InlineData(MatchEndCause.ConnectionLost, "Connection lost. The match ended.")]
-    [InlineData(MatchEndCause.Unknown, "The match ended.")]
+    [InlineData(MatchEndCause.ConnectionLost, "Connection lost during the match.")]
+    [InlineData(MatchEndCause.NoLongerAvailable, "The match is no longer available.")]
     public void MatchEnded_ExplainsTheCause(MatchEndCause cause, string expected) =>
         Assert.Equal(expected, MatchmakingTexts.MatchEnded(cause));
+
+    [Theory]
+    [InlineData(GameResults.White, GameOverReasons.Abandonment,
+        "Your last game ended while you were away: White won (Abandonment: did not return in time).")]
+    [InlineData(GameResults.Black, GameOverReasons.Resignation,
+        "Your last game ended while you were away: Black won (Resignation).")]
+    [InlineData(GameResults.Draw, GameOverReasons.BothDisconnected,
+        "Your last game ended while you were away: Draw (Both players disconnected).")]
+    [InlineData(GameResults.Draw, "something new", "Your last game ended while you were away: Draw.")]
+    public void MissedResult_NamesTheWinnerAndTheReason(string result, string reason, string expected) =>
+        Assert.Equal(expected, MatchmakingTexts.MissedResult(new GameOverPayload { MatchId = "m1", Result = result, Reason = reason }));
 }

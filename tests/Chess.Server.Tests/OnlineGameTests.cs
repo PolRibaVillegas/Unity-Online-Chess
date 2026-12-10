@@ -73,7 +73,9 @@ public class OnlineGameTests
             Router.Dispatch(envelope);
         }
 
-        public void State(string[]? moves = null, string? drawOfferBy = null, ClocksPayload? clocks = null)
+        public void State(
+            string[]? moves = null, string? drawOfferBy = null, ClocksPayload? clocks = null,
+            DisconnectTimersPayload? away = null)
         {
             moves ??= Array.Empty<string>();
             Receive(MessageTypes.MatchState, null, new MatchStatePayload
@@ -84,9 +86,17 @@ public class OnlineGameTests
                 Fen = FenAfter(moves),
                 Status = MatchStatuses.Ongoing,
                 DrawOfferBy = drawOfferBy,
-                Clocks = clocks ?? Clocks()
+                Clocks = clocks ?? Clocks(),
+                DisconnectMsLeft = away
             });
         }
+
+        public void OpponentAway(long msLeft, string matchId = "m1") =>
+            Receive(MessageTypes.OpponentDisconnected, null,
+                new OpponentDisconnectedPayload { MatchId = matchId, MsLeft = msLeft });
+
+        public void OpponentBack() =>
+            Receive(MessageTypes.OpponentReconnected, null, new OpponentReconnectedPayload { MatchId = "m1" });
 
         /// <summary>"move_applied" for the last of these moves.</summary>
         public void Applied(string[] moves, ClocksPayload? clocks = null, string? id = null)
@@ -411,6 +421,139 @@ public class OnlineGameTests
         Assert.Empty(h.Problems);
     }
 
+    [Fact]
+    public void LosingTheConnection_TakesBackTheUnconfirmedMove_AndWaitsForTheMatch()
+    {
+        var h = new Harness();
+        Assert.True(h.Game.TryMove(At("e2"), At("e4")));
+
+        h.Game.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+
+        Assert.True(h.Game.IsReconnecting);
+        Assert.False(h.Game.IsMovePending);
+        Assert.Equal(Start, h.Game.Position.ToFen());
+        Assert.False(h.Game.CanMove);
+        Assert.False(h.Game.CanResign);
+        Assert.False(h.Game.CanOfferDraw);
+        Assert.Equal(OnlineGamePhase.Playing, h.Game.Phase);
+
+        // Back, but the match has not been sent again yet.
+        h.Game.OnConnectionStateChanged(ConnectionState.Connected);
+        Assert.True(h.Game.IsReconnecting);
+        Assert.False(h.Game.CanMove);
+
+        // The server had played the move before the connection broke.
+        h.State(new[] { "e2e4" });
+
+        Assert.False(h.Game.IsReconnecting);
+        Assert.Equal(FenAfter("e2e4"), h.Game.Position.ToFen());
+        Assert.True(h.Game.CanResign);
+        Assert.Empty(h.Problems);
+    }
+
+    [Fact]
+    public void WhileReconnecting_TheOpponentsOfferCannotBeAnswered()
+    {
+        var h = new Harness();
+        h.Offered(MatchColors.Black);
+        Assert.True(h.Game.CanAnswerDraw);
+
+        h.Game.OnConnectionStateChanged(ConnectionState.Connecting);
+
+        Assert.False(h.Game.CanAnswerDraw);
+        Assert.False(h.Game.AcceptDraw());
+    }
+
+    [Fact]
+    public void WhileReconnecting_TheClocksKeepCountingDown()
+    {
+        var h = new Harness();
+        h.Now = 100;
+        h.State(clocks: Clocks(whiteGrace: 0));
+
+        h.Game.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+        h.Now = 110;
+
+        Assert.Equal(290, h.Game.SecondsLeft(PlayerColor.White), 3);
+        Assert.Equal(PlayerColor.White, h.Game.RunningClock);
+    }
+
+    [Fact]
+    public void AFinishedGame_IgnoresALostConnection()
+    {
+        var h = new Harness();
+        h.Over(GameResults.Draw, GameOverReasons.Stalemate);
+
+        h.Game.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+
+        Assert.False(h.Game.IsReconnecting);
+        Assert.Equal(OnlineGamePhase.Over, h.Game.Phase);
+    }
+
+    [Fact]
+    public void TheOpponentsReturnTime_IsCountedDownUntilTheyReturn()
+    {
+        var h = new Harness();
+        Assert.Null(h.Game.OpponentReturnSecondsLeft);
+
+        h.Now = 5;
+        h.OpponentAway(60_000);
+        Assert.Equal(60, h.Game.OpponentReturnSecondsLeft!.Value, 3);
+
+        h.Now = 20;
+        Assert.Equal(45, h.Game.OpponentReturnSecondsLeft!.Value, 3);
+
+        // The server decides the end; the countdown stops at 0.
+        h.Now = 100;
+        Assert.Equal(0, h.Game.OpponentReturnSecondsLeft!.Value, 3);
+
+        h.OpponentBack();
+        Assert.Null(h.Game.OpponentReturnSecondsLeft);
+        Assert.Empty(h.Problems);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheState_GivesTheOpponentsReturnTime(bool isWhite)
+    {
+        var h = new Harness(isWhite);
+
+        // Only the opponent's timer counts, even if the server sent both.
+        h.State(away: new DisconnectTimersPayload
+        {
+            White = isWhite ? 1_000 : 42_000,
+            Black = isWhite ? 42_000 : 1_000
+        });
+        Assert.Equal(42, h.Game.OpponentReturnSecondsLeft!.Value, 3);
+
+        h.State();
+        Assert.Null(h.Game.OpponentReturnSecondsLeft);
+    }
+
+    [Fact]
+    public void TheGameOver_EndsTheOpponentsReturnTime()
+    {
+        var h = new Harness();
+        h.OpponentAway(60_000);
+
+        h.Over(GameResults.White, GameOverReasons.Abandonment);
+
+        Assert.Null(h.Game.OpponentReturnSecondsLeft);
+        Assert.Equal(GameOverReasons.Abandonment, h.Game.Reason);
+    }
+
+    [Fact]
+    public void TheOpponentLeavingAnotherMatch_IsIgnored()
+    {
+        var h = new Harness();
+
+        h.OpponentAway(60_000, matchId: "old");
+
+        Assert.Null(h.Game.OpponentReturnSecondsLeft);
+        Assert.Empty(h.Problems);
+    }
+
     // ---- Against the real server. ----
 
     private sealed class FirstIsWhite : IMatchRandom
@@ -465,8 +608,112 @@ public class OnlineGameTests
         Assert.Empty(black.Problems);
     }
 
-    private static Task<RunningServer> StartServerAsync() =>
+    [Fact]
+    public async Task AClientDroppedInAMatch_ReconnectsAndGetsItBack()
+    {
+        // The server drops a client after 2 s of silence. White pings only when it connects, so it is
+        // dropped again and again; Black pings often enough to stay.
+        await using var server = await StartServerAsync(heartbeatTimeout: "00:00:02");
+
+        // Black first, so that White, once connected, searches and is paired with no silent wait.
+        await using var black = await MatchmakingClientTests.MatchmakingPlayer.StartAsync(
+            server, "Black", new ConnectionSettings { PingInterval = TimeSpan.FromMilliseconds(300) });
+        await black.WaitUntilAsync(() => black.Client.CanSearch, "black to connect");
+        await using var white = await MatchmakingClientTests.MatchmakingPlayer.StartAsync(server, "White",
+            new ConnectionSettings
+            {
+                PingInterval = TimeSpan.FromSeconds(60),
+                ReceiveTimeout = TimeSpan.FromSeconds(60),
+                MatchReconnectDelay = TimeSpan.FromMilliseconds(100),
+                // Outside a match it would give up at once: only the match keeps it trying.
+                MaxReconnectAttempts = 0
+            });
+        await white.WaitUntilAsync(() => white.Client.CanSearch, "white to connect");
+        white.Client.Search();
+        await white.WaitUntilAsync(() => white.Client.State == MatchmakingState.Searching, "white's search");
+        black.Client.Search();
+        await white.WaitUntilAsync(() => white.Game.Phase == OnlineGamePhase.Playing, "white's game");
+        await black.WaitUntilAsync(() => black.Game.Phase == OnlineGamePhase.Playing, "black's game");
+        string matchId = white.Client.CurrentMatch.MatchId;
+        await PlayAsync(white, black, "e2", "e4");
+
+        await white.WaitUntilAsync(() => white.Drops >= 1, "white to be dropped");
+        await black.WaitUntilAsync(
+            () => black.Received.Contains(MessageTypes.OpponentDisconnected), "black to hear of it");
+        await white.WaitUntilAsync(
+            () => white.Client.IsConnected && !white.Game.IsReconnecting, "white to get the match back");
+
+        Assert.Equal(MatchmakingState.InMatch, white.Client.State);
+        Assert.Equal(matchId, white.Client.CurrentMatch.MatchId);
+        Assert.Equal(OnlineGamePhase.Playing, white.Game.Phase);
+        Assert.Equal(FenAfter("e2e4"), white.Game.Position.ToFen());
+        Assert.Empty(white.Ended);
+
+        await black.WaitUntilAsync(
+            () => black.Received.Contains(MessageTypes.OpponentReconnected), "black to see white return");
+        await PlayAsync(black, white, "e7", "e5");
+        Assert.Empty(white.Problems);
+        Assert.Empty(black.Problems);
+    }
+
+    [Fact]
+    public async Task ARestartedClient_GetsItsMatchBack()
+    {
+        await using var server = await StartServerAsync();
+        var (white, black) = await PairAsync(server);
+        await using var _1 = white;
+        await using var _2 = black;
+        string matchId = white.Client.CurrentMatch.MatchId;
+
+        // A proper close: the game is closed. The opponent starts counting.
+        await white.StopAsync();
+        await black.WaitUntilAsync(() => black.Game.OpponentReturnSecondsLeft != null, "black to hear of it");
+        Assert.Equal(60, black.Game.OpponentReturnSecondsLeft!.Value, 3);
+
+        await using var again = await MatchmakingClientTests.MatchmakingPlayer.StartAsync(server, "White");
+        await again.WaitUntilAsync(() => again.Game.Phase == OnlineGamePhase.Playing, "the match to come back");
+
+        Assert.Equal(matchId, again.Client.CurrentMatch.MatchId);
+        Assert.True(again.Client.CurrentMatch.IsWhite);
+        Assert.True(again.Game.CanMove);
+        Assert.Null(again.Game.OpponentReturnSecondsLeft);
+        await black.WaitUntilAsync(() => black.Game.OpponentReturnSecondsLeft == null, "black to see white return");
+
+        await PlayAsync(again, black, "d2", "d4");
+        Assert.Empty(again.Problems);
+        Assert.Empty(black.Problems);
+    }
+
+    [Fact]
+    public async Task AResultMissedWhileAway_IsReportedAfterTheNextLogin()
+    {
+        await using var server = await StartServerAsync();
+        var (white, black) = await PairAsync(server);
+        await using var _1 = white;
+        await using var _2 = black;
+        string matchId = white.Client.CurrentMatch.MatchId;
+
+        await white.StopAsync();
+        await black.WaitUntilAsync(() => black.Game.OpponentReturnSecondsLeft != null, "black to hear of it");
+        Assert.True(black.Game.Resign());
+        await black.WaitUntilAsync(() => black.Game.Phase == OnlineGamePhase.Over, "black's result");
+
+        await using var again = await MatchmakingClientTests.MatchmakingPlayer.StartAsync(server, "White");
+        await again.WaitUntilAsync(() => again.Missed.Count == 1, "the missed result");
+
+        GameOverPayload missed = again.Missed[0];
+        Assert.Equal(matchId, missed.MatchId);
+        Assert.Equal(GameResults.White, missed.Result);
+        Assert.Equal(GameOverReasons.Resignation, missed.Reason);
+        Assert.Equal(MatchmakingState.Idle, again.Client.State);
+        Assert.Equal(OnlineGamePhase.None, again.Game.Phase);
+        Assert.True(again.Client.CanSearch);
+        Assert.Empty(again.Problems);
+    }
+
+    private static Task<RunningServer> StartServerAsync(string heartbeatTimeout = "00:00:30") =>
         RunningServer.StartAsync(
+            heartbeatTimeout: heartbeatTimeout,
             configureServices: services => services.AddSingleton<IMatchRandom>(new FirstIsWhite()));
 
     private static async Task<(MatchmakingClientTests.MatchmakingPlayer White,

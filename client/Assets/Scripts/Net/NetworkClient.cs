@@ -13,18 +13,35 @@ namespace ChessClient.Net
     /// </summary>
     public sealed class NetworkClient : MonoBehaviour
     {
-        /// <summary>A configurable address arrives with deployment (Phase 10).</summary>
-        public const string DefaultServerAddress = "ws://localhost:5260/ws";
-
-        /// <summary>The same server, for the login requests.</summary>
-        public const string DefaultHttpAddress = "http://localhost:5260";
-
         private ServerConnection _connection;
         private string _address;
         private string _token;
         private long _lastRequestId;
+        private bool _keepReconnecting;
 
         public ConnectionState State { get; private set; } = ConnectionState.Disconnected;
+
+        /// <summary>
+        /// On during a match: retry every 2 seconds with no limit (see
+        /// <see cref="ServerConnection.KeepReconnecting"/>). It also applies to later connections.
+        /// </summary>
+        public bool KeepReconnecting
+        {
+            get => _keepReconnecting;
+            set
+            {
+                _keepReconnecting = value;
+                if (_connection != null) _connection.KeepReconnecting = value;
+            }
+        }
+
+        /// <summary>While <see cref="ConnectionState.WaitingToReconnect"/>: the number of the coming retry.</summary>
+        public int Retry { get; private set; }
+
+        /// <summary>While <see cref="ConnectionState.WaitingToReconnect"/>: real time left before that retry.</summary>
+        public double SecondsUntilRetry => Math.Max(0, _retryAt - Time.realtimeSinceStartupAsDouble);
+
+        private double _retryAt;
 
         /// <summary>
         /// While disconnected, why the server ended things for good. It is set before
@@ -58,20 +75,34 @@ namespace ChessClient.Net
 
             _address = address;
             _token = token;
-            DisconnectCause = DisconnectCause.Other;
-            _connection = connection;
-            _connection.Start();
+            StartConnection(connection);
         }
 
         /// <summary>
-        /// Starts over with the last address and token, for example after the retries ran out.
+        /// Starts over with the last address and token, for example after the retries ran out, or to skip
+        /// the wait before the next retry. Unlike <see cref="Connect"/>, it does not pass through
+        /// <see cref="ConnectionState.Disconnected"/>, so a match in progress is kept.
         /// It does nothing before the first connection or after <see cref="Disconnect"/>.
         /// In the editor it is also in this component's context menu, in Play mode.
         /// </summary>
         [ContextMenu("Reconnect")]
         public void Reconnect()
         {
-            if (_token != null) Connect(_address, _token);
+            if (_token == null) return;
+
+            var connection = new ServerConnection(new Uri(_address), new ConnectionSettings(), _token);
+            // Its remaining events are dropped with it. The close finishes in the background.
+            _connection?.StopAsync();
+            StartConnection(connection);
+            SetState(ConnectionState.Connecting);
+        }
+
+        private void StartConnection(ServerConnection connection)
+        {
+            DisconnectCause = DisconnectCause.Other;
+            _connection = connection;
+            _connection.KeepReconnecting = _keepReconnecting;
+            _connection.Start();
         }
 
         /// <summary>Disconnects and forgets the token, for example on logout.</summary>
@@ -126,6 +157,11 @@ namespace ChessClient.Net
                 case NetworkEventKind.StateChanged:
                     LogState(next);
                     if (next.State == ConnectionState.Disconnected) DisconnectCause = next.Cause;
+                    if (next.State == ConnectionState.WaitingToReconnect)
+                    {
+                        Retry = next.Retry;
+                        _retryAt = Time.realtimeSinceStartupAsDouble + next.RetryDelay.TotalSeconds;
+                    }
                     SetState(next.State);
                     break;
 

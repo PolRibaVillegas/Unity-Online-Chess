@@ -30,6 +30,12 @@ namespace ChessClient.Net
         /// </summary>
         public int MaxReconnectAttempts { get; set; } = 10;
 
+        /// <summary>
+        /// The wait between attempts while <see cref="ServerConnection.KeepReconnecting"/> is on, varied by
+        /// up to 20%. There is no limit on the attempts then.
+        /// </summary>
+        public TimeSpan MatchReconnectDelay { get; set; } = TimeSpan.FromSeconds(2);
+
         /// <summary>Largest message accepted from the server, in bytes.</summary>
         public int MaxMessageBytes { get; set; } = 256 * 1024;
     }

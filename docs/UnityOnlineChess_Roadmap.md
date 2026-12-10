@@ -183,7 +183,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 **DoD:** two clients play complete games ending in checkmate, stalemate, each automatic draw type, timeout, resignation and accepted draw. A hacked or malformed move message cannot corrupt the match.
 
 **Known limitations after Phase 6**
-- A disconnect, including one caused by a message that closes the connection, drops the match with no result, even in a lost position (unless the time had already run out). Phase 7 changes this.
+- A disconnect, including one caused by a message that closes the connection, drops the match with no result, even in a lost position (unless the time had already run out). Phase 7 changed this.
 - No Elo changes, and no game is saved (Phase 8).
 - Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).
 - If client and server ever disagree, the final board can miss the last move when the game ends during a resync. If the first game state cannot be read at all, the screen stays on "Starting the game..." until the server ends the game.
@@ -196,11 +196,33 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 - Detect disconnect (socket closed or heartbeat timeout).
 - Per-player disconnect timer (60 s) and a both-disconnected timer (30 s).
-- Reconnection: after authenticating, the server checks whether the user has an active match and sends `match_state`. The client goes straight to the `Game` scene.
-- Notify the opponent with `opponent_disconnected { secondsLeft }` and `opponent_reconnected`.
-- UI: "Opponent disconnected, they lose in 0:xx" banner.
+- Reconnection: after authenticating, the server checks whether the user has an active match and sends `match_found` (with `resumed`) and `match_state`. The client goes straight to the `Game` scene.
+- Notify the opponent with `opponent_disconnected { msLeft }` and `opponent_reconnected`.
+- UI: an "Opponent disconnected, 0:xx left to return" box.
 
-**DoD:** each scenario in section 7 is covered by an automated server test (with fake time) and a manual test with real clients (kill the process, unplug the network).
+**DoD:** each scenario in section 7 is covered by an automated server test (with fake time) and a manual test with real clients (kill the process, unplug the network). The checklist is in [`docs/manual-tests/phase-7.md`](manual-tests/phase-7.md).
+
+**As built** (details in `docs/protocol.md`, "Disconnection" and "Client behavior")
+- A match belongs to the two accounts. A newer login of the same account takes over the seat at once, and the opponent is told nothing.
+- A result decided while a player was away is sent after their next login (`game_over` with `missed`). A result that may not have arrived is sent once more within 2 minutes.
+- `match_ended` no longer exists (protocol version 3).
+- During a match the client retries about every 2 seconds, with no limit. It keeps the board while reconnecting, and the player can leave to the menu (the match goes on on the server).
+- The client can be pointed at another machine with `client.exe -server host[:port]`, for testing (Phase 10 replaces it with a configuration file).
+
+**Known limitations after Phase 7**
+- Matches and missed results live only in the server's memory. A server restart drops matches with no result (clients see "The match is no longer available") and loses the missed results (Phase 9).
+- The server keeps one missed result per account; a newer one replaces the older.
+- A pulled cable is noticed after up to 15 seconds, by both the server and the client, so the 60 seconds start late and the player who stays waits longer.
+- During a match the client retries every 2 seconds for as long as the match lasts on its side, also if the server is down for a long time.
+- While both players are offline the server stops the clocks and the disconnect timer, but each client keeps counting them down on screen until the server's `match_state` corrects them when it returns.
+- The missed-result notice on the main screen names the winning color ("White won"), not "you won", because `game_over` does not say which color the player had.
+- "Back to menu" while reconnecting only leaves the match on this client. The match goes on, and the player loses it if they do not return in time.
+- No Elo changes, and no game is saved (Phase 8).
+- Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).
+- If client and server ever disagree, the final board can miss the last move when the game ends during a resync. If the first game state cannot be read at all, the screen stays on "Starting the game..." until the server ends the game.
+- A draw offer cannot be withdrawn.
+- If `match_found` has an unknown color (a server bug or mismatched versions), the client resigns, so the opponent wins.
+- On very wide screens the draw offer box can overlap the status text area.
 
 ### Phase 8: Elo and persistence
 **Goal:** results change ratings and everything is saved.
@@ -284,7 +306,7 @@ Per player: `Connected` or `Disconnected`.
 
 | Situation | Behavior |
 |---|---|
-| One player disconnects | Their chess clock keeps running if it is their turn. A **60-second disconnect timer** starts. If they do not return within it, the other player **wins**. If they return, the timer stops. |
+| One player disconnects | Their chess clock keeps running if it is their turn. A **60-second disconnect timer** starts. If they do not return within it, the other player **wins**, unless that player has insufficient material, which is a draw (the same rule as a timeout). If they return, the timer stops. |
 | Chess clock reaches 0 first | Normal timeout rule applies. |
 | Second player also disconnects (the first is still offline) | **Both chess clocks stop.** A **30-second both-offline timer** starts. If neither returns, the match is a **draw**. |
 | One player returns during the both-offline timer | Clocks resume. The still-offline player's 60-second timer **continues from its remaining time** (it does not restart). |

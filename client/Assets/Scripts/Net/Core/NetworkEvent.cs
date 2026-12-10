@@ -1,6 +1,7 @@
 // Also compiled by tests/Chess.Server.Tests: no Unity APIs here.
 #nullable disable
 
+using System;
 using Chess.Protocol;
 
 namespace ChessClient.Net
@@ -33,6 +34,12 @@ namespace ChessClient.Net
         /// <summary>Set when <see cref="State"/> is <see cref="ConnectionState.Disconnected"/>.</summary>
         public DisconnectCause Cause { get; private set; }
 
+        /// <summary>With <see cref="ConnectionState.WaitingToReconnect"/>: the number of the coming retry.</summary>
+        public int Retry { get; private set; }
+
+        /// <summary>With <see cref="ConnectionState.WaitingToReconnect"/>: the wait before that retry.</summary>
+        public TimeSpan RetryDelay { get; private set; }
+
         /// <summary>Set for <see cref="NetworkEventKind.MessageReceived"/>.</summary>
         public MessageEnvelope Message { get; private set; }
 
@@ -42,6 +49,12 @@ namespace ChessClient.Net
         public static NetworkEvent StateChanged(
             ConnectionState state, string detail = null, DisconnectCause cause = DisconnectCause.Other) =>
             new NetworkEvent(NetworkEventKind.StateChanged) { State = state, Detail = detail, Cause = cause };
+
+        public static NetworkEvent Waiting(string detail, int retry, TimeSpan delay) =>
+            new NetworkEvent(NetworkEventKind.StateChanged)
+            {
+                State = ConnectionState.WaitingToReconnect, Detail = detail, Retry = retry, RetryDelay = delay
+            };
 
         public static NetworkEvent Received(MessageEnvelope message) =>
             new NetworkEvent(NetworkEventKind.MessageReceived) { Message = message };

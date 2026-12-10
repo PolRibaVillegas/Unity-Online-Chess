@@ -38,6 +38,13 @@ namespace Chess.Protocol.Messages
 
         [JsonProperty("timeControl", Required = Required.Always)]
         public TimeControlPayload TimeControl { get; set; }
+
+        /// <summary>
+        /// True when the match was already going on: the player has logged in again, or a newer
+        /// connection of the same account has taken over. False when the players have just been paired.
+        /// </summary>
+        [JsonProperty("resumed")]
+        public bool Resumed { get; set; }
     }
 
     public static class MatchColors
@@ -47,21 +54,23 @@ namespace Chess.Protocol.Messages
     }
 
     /// <summary>
-    /// Payload of "match_ended": the match was dropped without a result. The server sends it on its own.
+    /// Payload of "opponent_disconnected": the opponent's connection ended. If they do not return
+    /// within <see cref="MsLeft"/>, the player who stayed wins. The server sends it on its own.
     /// </summary>
-    public sealed class MatchEndedPayload
+    public sealed class OpponentDisconnectedPayload
     {
         [JsonProperty("matchId", Required = Required.Always)]
         public string MatchId { get; set; }
 
-        /// <summary>One of <see cref="MatchEndReasons"/>.</summary>
-        [JsonProperty("reason", Required = Required.Always)]
-        public string Reason { get; set; }
+        /// <summary>Time the opponent has left to return, in whole milliseconds.</summary>
+        [JsonProperty("msLeft", Required = Required.Always)]
+        public long MsLeft { get; set; }
     }
 
-    public static class MatchEndReasons
+    /// <summary>Payload of "opponent_reconnected": the opponent is back, and their disconnect timer has stopped.</summary>
+    public sealed class OpponentReconnectedPayload
     {
-        /// <summary>The opponent's connection ended, or their login was replaced or logged out.</summary>
-        public const string OpponentDisconnected = "opponent_disconnected";
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
     }
 }

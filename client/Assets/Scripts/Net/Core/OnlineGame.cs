@@ -59,6 +59,12 @@ namespace ChessClient.Net
         private ClocksPayload _clocks;
         private double _clocksReceived;
 
+        private bool _connected = true;
+
+        // The opponent's disconnect timer, while they are offline.
+        private long? _opponentAwayMs;
+        private double _opponentAwayReceived;
+
         /// <param name="router">Where the server's messages arrive.</param>
         /// <param name="send">As for <see cref="MatchmakingClient"/>.</param>
         /// <param name="reportProblem">Told about messages that make no sense. Must not be null.</param>
@@ -79,6 +85,10 @@ namespace ChessClient.Net
             _subscriptions.Add(router.On<GameOverPayload>(MessageTypes.GameOver, OnGameOver));
             _subscriptions.Add(router.On<DrawOfferedPayload>(MessageTypes.DrawOffered, OnDrawOffered));
             _subscriptions.Add(router.On<DrawDeclinedPayload>(MessageTypes.DrawDeclined, OnDrawDeclined));
+            _subscriptions.Add(router.On<OpponentDisconnectedPayload>(
+                MessageTypes.OpponentDisconnected, OnOpponentDisconnected));
+            _subscriptions.Add(router.On<OpponentReconnectedPayload>(
+                MessageTypes.OpponentReconnected, OnOpponentReconnected));
             _subscriptions.Add(router.On<ErrorPayload>(MessageTypes.Error, OnError));
         }
 
@@ -109,6 +119,22 @@ namespace ChessClient.Net
         /// </summary>
         public bool IsStateInvalid { get; private set; }
 
+        /// <summary>
+        /// True while a game in progress waits for its connection: from losing it until the server has sent
+        /// the match again after reconnecting. The board and the moves stay, the clocks keep counting down,
+        /// and nothing can be sent.
+        /// </summary>
+        public bool IsReconnecting { get; private set; }
+
+        /// <summary>
+        /// While the opponent is offline, the time they have left to return before they lose (or the game
+        /// is drawn); counted down here and never below 0. Null while they are connected.
+        /// </summary>
+        public double? OpponentReturnSecondsLeft =>
+            _opponentAwayMs == null
+                ? (double?)null
+                : Math.Max(0, _opponentAwayMs.Value / 1000.0 - (_seconds() - _opponentAwayReceived));
+
         /// <summary>True after the server refused the player's move, until the next one.</summary>
         public bool WasMoveRejected { get; private set; }
 
@@ -135,15 +161,16 @@ namespace ChessClient.Net
         public bool IsMovePending => _pendingMove != null;
 
         public bool CanMove =>
-            Phase == OnlineGamePhase.Playing && !_syncing && !IsStateInvalid && _pendingMove == null && _resignId == null
-            && !Position.IsOver && Position.SideToMove == MyColor;
+            Phase == OnlineGamePhase.Playing && !IsReconnecting && !_syncing && !IsStateInvalid && _pendingMove == null
+            && _resignId == null && !Position.IsOver && Position.SideToMove == MyColor;
 
         public bool CanResign =>
             (Phase == OnlineGamePhase.Playing || (Phase == OnlineGamePhase.Starting && IsStateInvalid))
-            && _resignId == null;
+            && !IsReconnecting && _resignId == null;
 
         public bool CanOfferDraw =>
-            Phase == OnlineGamePhase.Playing && !IsStateInvalid && _drawId == null && _resignId == null
+            Phase == OnlineGamePhase.Playing && !IsReconnecting && !IsStateInvalid && _drawId == null
+            && _resignId == null
             && _drawOfferBy == null
             && (_movesAtOffer == null || MyConfirmedMoves() - _movesAtOffer >= MovesBetweenDrawOffers);
 
@@ -155,7 +182,8 @@ namespace ChessClient.Net
         /// so it is false as soon as one is sent.
         /// </summary>
         public bool CanAnswerDraw =>
-            Phase == OnlineGamePhase.Playing && !IsStateInvalid && _drawId == null && _resignId == null
+            Phase == OnlineGamePhase.Playing && !IsReconnecting && !IsStateInvalid && _drawId == null
+            && _resignId == null
             && _pendingMove == null
             && _drawOfferBy == MyColor.Opponent();
 
@@ -193,6 +221,27 @@ namespace ChessClient.Net
             Reset();
             Match = match;
             Phase = OnlineGamePhase.Starting;
+            Changed?.Invoke();
+        }
+
+        /// <summary>
+        /// Tells the game how the connection changed; only <see cref="ConnectionState.Connected"/> counts as
+        /// connected. Losing it during a game makes it wait (<see cref="IsReconnecting"/>), and forgets the
+        /// requests in flight, whose replies cannot arrive: the "match_state" sent after reconnecting says
+        /// what the server did with them.
+        /// </summary>
+        public void OnConnectionStateChanged(ConnectionState state)
+        {
+            bool connected = state == ConnectionState.Connected;
+            if (connected == _connected) return;
+
+            _connected = connected;
+            if (connected || (Phase != OnlineGamePhase.Starting && Phase != OnlineGamePhase.Playing)) return;
+
+            if (_pendingMove != null) RestoreConfirmedPosition();
+            ForgetRequests();
+            _syncing = false;
+            IsReconnecting = true;
             Changed?.Invoke();
         }
 
@@ -280,6 +329,8 @@ namespace ChessClient.Net
             _movesAtOffer = null;
             FirstMoveNumber = 1;
             IsStateInvalid = false;
+            IsReconnecting = false;
+            _opponentAwayMs = null;
             WasMoveRejected = false;
             WasDrawDeclined = false;
             ForgetRequests();
@@ -302,6 +353,12 @@ namespace ChessClient.Net
             if (!IsLive(state.MatchId)) return;
 
             GameState position = Replay(state.StartFen, state.Moves, out PlayerColor startSide);
+            // Even one that makes no sense: the server has the match again.
+            if (_connected) IsReconnecting = false;
+            SetOpponentAway(state.DisconnectMsLeft == null
+                ? null
+                : MyColor == PlayerColor.White ? state.DisconnectMsLeft.Black : state.DisconnectMsLeft.White);
+
             if (position == null || position.ToFen() != state.Fen)
             {
                 // Asking again would give the same answer, so only report it.
@@ -390,6 +447,8 @@ namespace ChessClient.Net
 
             ForgetRequests();
             _syncing = false;
+            IsReconnecting = false;
+            _opponentAwayMs = null;
             _drawOfferBy = null;
             SetClocks(over.Clocks);
             Result = over.Result;
@@ -416,6 +475,28 @@ namespace ChessClient.Net
             if (_drawOfferBy == MyColor) WasDrawDeclined = true;
             _drawOfferBy = null;
             Changed?.Invoke();
+        }
+
+        private void OnOpponentDisconnected(OpponentDisconnectedPayload away, MessageEnvelope envelope)
+        {
+            if (!IsLive(away.MatchId)) return;
+
+            SetOpponentAway(away.MsLeft);
+            Changed?.Invoke();
+        }
+
+        private void OnOpponentReconnected(OpponentReconnectedPayload back, MessageEnvelope envelope)
+        {
+            if (!IsLive(back.MatchId)) return;
+
+            SetOpponentAway(null);
+            Changed?.Invoke();
+        }
+
+        private void SetOpponentAway(long? msLeft)
+        {
+            _opponentAwayMs = msLeft == null ? (long?)null : Math.Max(0, msLeft.Value);
+            _opponentAwayReceived = _seconds();
         }
 
         private void OnError(ErrorPayload error, MessageEnvelope envelope)

@@ -21,6 +21,23 @@ public class ProtocolCodecTests
     }
 
     [Fact]
+    public void GameOver_WritesMissedOnlyWhenTrue()
+    {
+        var over = new GameOverPayload
+        {
+            MatchId = "m",
+            Result = GameResults.Draw,
+            Reason = GameOverReasons.BothDisconnected,
+            Clocks = new ClocksPayload { White = new PlayerClockPayload(), Black = new PlayerClockPayload() }
+        };
+
+        Assert.DoesNotContain("missed", ProtocolCodec.Encode(MessageTypes.GameOver, null, over));
+
+        over.Missed = true;
+        Assert.Contains("\"missed\":true", ProtocolCodec.Encode(MessageTypes.GameOver, null, over));
+    }
+
+    [Fact]
     public void Encode_DoesNotModifyTheEnvelope()
     {
         var envelope = new MessageEnvelope(MessageTypes.Echo, "1", new JObject { ["text"] = "a" });

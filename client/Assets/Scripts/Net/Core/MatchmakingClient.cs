@@ -15,20 +15,25 @@ namespace ChessClient.Net
         /// <summary>The server confirmed that the player is in the queue.</summary>
         Searching,
 
-        /// <summary>Paired, until the game is over or the match is ended.</summary>
+        /// <summary>
+        /// Paired, until the game is over or the match is gone. It stays on while the connection is being
+        /// restored: see <see cref="MatchmakingClient.IsReconnecting"/>.
+        /// </summary>
         InMatch
     }
 
-    /// <summary>Why a match ended, as seen by this client.</summary>
+    /// <summary>Why a match ended without a result, as seen by this client.</summary>
     public enum MatchEndCause
     {
-        OpponentDisconnected,
-
-        /// <summary>This client lost its connection, so the server ended the match.</summary>
+        /// <summary>
+        /// The connection ended for good during the match (a deliberate disconnect, a replaced login, a logout,
+        /// a refused login, or the retries ran out), so this client stops following it. On the server the match
+        /// goes on: a newer login of the account takes it over, otherwise the disconnect timer runs.
+        /// </summary>
         ConnectionLost,
 
-        /// <summary>The server gave a reason this client does not know.</summary>
-        Unknown
+        /// <summary>After reconnecting, the server no longer had the match and sent no result for it.</summary>
+        NoLongerAvailable
     }
 
     /// <summary>What "match_found" told this player about the match.</summary>
@@ -67,8 +72,13 @@ namespace ChessClient.Net
     /// <para>
     /// Only one request is in flight at a time, and the state changes when the server answers, so a
     /// screen can enable its buttons from <see cref="CanSearch"/> and <see cref="CanCancel"/>.
-    /// Losing the connection ends the search or the match, because the
-    /// server removes the player from both; after reconnecting, the player searches again.
+    /// </para>
+    /// <para>
+    /// Losing the connection ends a search, because the server removes the player from the queue; after
+    /// reconnecting, the player searches again. A match survives it: the server keeps it for 60 seconds, so
+    /// the client stays in it, asks for it again after reconnecting, and ends it only if the server no longer
+    /// has it. While in a match the owner should set <see cref="ServerConnection.KeepReconnecting"/>
+    /// (see <see cref="WantsToKeepReconnecting"/>).
     /// </para>
     /// </summary>
     public sealed class MatchmakingClient : IDisposable
@@ -88,6 +98,15 @@ namespace ChessClient.Net
         private string _pendingId;
         private Request _pending = Request.None;
 
+        // The "request_state" sent after reconnecting during a match. Its "no_match" means the match is gone.
+        private string _resumeId;
+
+        // True after reconnecting during a match, until the server gives the match back or ends it.
+        private bool _awaitingMatch;
+
+        // The last match that ended with a result, whose "game_over" may arrive again.
+        private string _finishedMatchId;
+
         /// <param name="router">Where the server's messages arrive.</param>
         /// <param name="send">Sends a message of this type and payload (or null). Returns its request id,
         /// or null when nothing was sent. <c>NetworkClient.Send</c> fits.</param>
@@ -102,7 +121,6 @@ namespace ChessClient.Net
             // The router outlives this object, so Dispose removes these.
             _subscriptions.Add(router.On<QueueStatusPayload>(MessageTypes.QueueStatus, OnQueueStatus));
             _subscriptions.Add(router.On<MatchFoundPayload>(MessageTypes.MatchFound, OnMatchFound));
-            _subscriptions.Add(router.On<MatchEndedPayload>(MessageTypes.MatchEnded, OnMatchEnded));
             _subscriptions.Add(router.On<GameOverPayload>(MessageTypes.GameOver, OnGameOver));
             _subscriptions.Add(router.On<ErrorPayload>(MessageTypes.Error, OnError));
         }
@@ -115,6 +133,18 @@ namespace ChessClient.Net
         /// <summary>True while the connection is open and logged in.</summary>
         public bool IsConnected => _connected;
 
+        /// <summary>
+        /// True in a match while the connection is down, or back but the server has not yet sent the match
+        /// again. Moves cannot be sent meanwhile.
+        /// </summary>
+        public bool IsReconnecting => State == MatchmakingState.InMatch && (!_connected || _awaitingMatch);
+
+        /// <summary>
+        /// True in a match: a lost connection should then be retried quickly and without a limit, because
+        /// the player loses the game if they do not return within 60 seconds.
+        /// </summary>
+        public bool WantsToKeepReconnecting => State == MatchmakingState.InMatch;
+
         /// <summary>True while a request waits for the server's answer.</summary>
         public bool IsBusy => _pending != Request.None;
 
@@ -125,7 +155,10 @@ namespace ChessClient.Net
         /// <summary>Raised after anything a screen shows changed: the state, a request or the connection.</summary>
         public event Action Changed;
 
-        /// <summary>Raised when the player is paired. <see cref="CurrentMatch"/> is already set.</summary>
+        /// <summary>
+        /// Raised when the player is paired, and when the server gives back a match this client was not
+        /// following (for example after the game was restarted). <see cref="CurrentMatch"/> is already set.
+        /// </summary>
         public event Action<MatchInfo> MatchFound;
 
         /// <summary>
@@ -133,6 +166,13 @@ namespace ChessClient.Net
         /// <see cref="MatchmakingState.Idle"/>. A "game_over" does not raise it.
         /// </summary>
         public event Action<MatchEndCause> MatchEnded;
+
+        /// <summary>
+        /// Raised for the result of a game this client was not following, which the server sends after
+        /// logging in: the game ended while the player was away. <see cref="MatchmakingTexts.MissedResult"/>
+        /// describes it.
+        /// </summary>
+        public event Action<GameOverPayload> MissedResult;
 
         /// <summary>Asks to join the queue. Returns false, sending nothing, if <see cref="CanSearch"/> is false.</summary>
         public bool Search() => CanSearch && StartRequest(MessageTypes.QueueJoin, Request.Join);
@@ -142,30 +182,68 @@ namespace ChessClient.Net
 
         /// <summary>
         /// Tells the client how the connection changed. Only <see cref="ConnectionState.Connected"/> counts as
-        /// connected. Losing the connection resets the client, because the server has dropped the player
-        /// from the queue and from the match.
+        /// connected. Losing the connection ends a search, because the server has dropped the player from the
+        /// queue. A match is kept while the connection is being restored, and asked for again once it is back.
+        /// <see cref="ConnectionState.Disconnected"/> means the connection has ended for good, which ends it
+        /// with <see cref="MatchEndCause.ConnectionLost"/>.
         /// </summary>
         public void OnConnectionStateChanged(ConnectionState state)
         {
             bool connected = state == ConnectionState.Connected;
-            if (connected == _connected) return;
+            bool endsForGood = state == ConnectionState.Disconnected;
+            if (connected == _connected && !endsForGood) return;
 
+            bool wasConnected = _connected;
             _connected = connected;
+
             if (connected)
             {
+                if (State == MatchmakingState.InMatch) AskForTheMatch();
                 Changed?.Invoke();
                 return;
             }
 
+            // A lost connection loses the replies to every request in flight.
             _pendingId = null;
             _pending = Request.None;
+            _resumeId = null;
+            _awaitingMatch = false;
 
-            bool wasInMatch = State == MatchmakingState.InMatch;
+            if (State == MatchmakingState.InMatch && endsForGood)
+            {
+                EndMatch(MatchEndCause.ConnectionLost);
+                return;
+            }
+
+            if (State == MatchmakingState.Searching) State = MatchmakingState.Idle;
+            if (wasConnected) Changed?.Invoke();
+        }
+
+        // The server sends the match after "auth_ok" by itself; this asks for it too, because the reply
+        // tells whether the match is gone. Anything about the match arrives before that reply.
+        private void AskForTheMatch()
+        {
+            _awaitingMatch = true;
+            _resumeId = _send(MessageTypes.RequestState, new RequestStatePayload { MatchId = CurrentMatch.MatchId });
+        }
+
+        /// <summary>
+        /// Stops following the current match while it cannot be reached, for example because the server
+        /// stays down. It tells the server nothing: the match goes on there, and the player loses it if they
+        /// do not return in time. If the server still has it after reconnecting, it sends it back with
+        /// "match_found", which starts following it again. Raises no <see cref="MatchEnded"/>.
+        /// Returns false, changing nothing, unless <see cref="IsReconnecting"/>.
+        /// </summary>
+        public bool LeaveMatch()
+        {
+            if (!IsReconnecting) return false;
+
+            _awaitingMatch = false;
+            _resumeId = null;
             State = MatchmakingState.Idle;
             CurrentMatch = null;
             Changed?.Invoke();
-
-            if (wasInMatch) MatchEnded?.Invoke(MatchEndCause.ConnectionLost);
+            return true;
         }
 
         /// <summary>Stops listening to the router.</summary>
@@ -234,10 +312,27 @@ namespace ChessClient.Net
 
             if (State == MatchmakingState.InMatch)
             {
-                _reportProblem("\"match_found\" arrived during a match and was ignored.");
-                return;
+                if (found.MatchId == CurrentMatch.MatchId && found.Resumed)
+                {
+                    // The match this client kept while reconnecting. Its "match_state" follows.
+                    _awaitingMatch = false;
+                    _resumeId = null;
+                    Changed?.Invoke();
+                    return;
+                }
+
+                if (!found.Resumed)
+                {
+                    _reportProblem("\"match_found\" arrived during a match and was ignored.");
+                    return;
+                }
+
+                // The server's match wins: the one this client was following is gone.
+                _reportProblem("The server gave back another match than the one in progress; following it.");
             }
 
+            _awaitingMatch = false;
+            _resumeId = null;
             CurrentMatch = new MatchInfo(
                 found.MatchId, isWhite, found.OpponentName, found.OpponentElo,
                 found.TimeControl.InitialSeconds, found.TimeControl.IncrementSeconds);
@@ -246,26 +341,47 @@ namespace ChessClient.Net
             MatchFound?.Invoke(CurrentMatch);
         }
 
-        private void OnMatchEnded(MatchEndedPayload ended, MessageEnvelope envelope)
-        {
-            // The server may report a match this client never heard of (docs/protocol.md): ignore it.
-            if (State != MatchmakingState.InMatch || CurrentMatch.MatchId != ended.MatchId) return;
-
-            EndMatch(CauseOf(ended.Reason));
-        }
-
         // The game has a result: the player is free to search again, and the screen keeps showing it.
         private void OnGameOver(GameOverPayload over, MessageEnvelope envelope)
         {
-            if (State != MatchmakingState.InMatch || CurrentMatch.MatchId != over.MatchId) return;
+            if (State == MatchmakingState.InMatch && CurrentMatch.MatchId == over.MatchId)
+            {
+                _finishedMatchId = over.MatchId;
+                _awaitingMatch = false;
+                _resumeId = null;
+                State = MatchmakingState.Idle;
+                CurrentMatch = null;
+                Changed?.Invoke();
+                return;
+            }
 
-            State = MatchmakingState.Idle;
-            CurrentMatch = null;
-            Changed?.Invoke();
+            // A result sent again, for a game this client has already finished.
+            if (over.MatchId == _finishedMatchId) return;
+
+            if (over.Missed)
+            {
+                _finishedMatchId = over.MatchId;
+                MissedResult?.Invoke(over);
+            }
         }
 
         private void OnError(ErrorPayload error, MessageEnvelope envelope)
         {
+            if (_resumeId != null && envelope.Id == _resumeId)
+            {
+                _resumeId = null;
+
+                // Gone, and its result (if any) would have arrived before this reply.
+                if (error.Code == ErrorCodes.NoMatch && State == MatchmakingState.InMatch)
+                {
+                    EndMatch(MatchEndCause.NoLongerAvailable);
+                    return;
+                }
+
+                _reportProblem($"The server refused to send the match ({error.Code}): {error.Message}");
+                return;
+            }
+
             // Errors for other requests are not ours.
             if (!IsAnswerToPendingRequest(envelope)) return;
 
@@ -276,19 +392,12 @@ namespace ChessClient.Net
 
         private void EndMatch(MatchEndCause cause)
         {
+            _awaitingMatch = false;
+            _resumeId = null;
             State = MatchmakingState.Idle;
             CurrentMatch = null;
             Changed?.Invoke();
             MatchEnded?.Invoke(cause);
-        }
-
-        private static MatchEndCause CauseOf(string reason)
-        {
-            switch (reason)
-            {
-                case MatchEndReasons.OpponentDisconnected: return MatchEndCause.OpponentDisconnected;
-                default: return MatchEndCause.Unknown;
-            }
         }
     }
 }

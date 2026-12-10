@@ -55,7 +55,10 @@ namespace ChessClient.Screens
 
             ConnectionState state = _network.State;
             string latency = _network.LatencyMs == null ? "" : $"  |  Latency {_network.LatencyMs} ms";
-            _status.text = "Server: " + Describe(state) + latency;
+            string describe = state == ConnectionState.WaitingToReconnect && _network.KeepReconnecting
+                ? "Reconnecting (in a match)"
+                : Describe(state);
+            _status.text = "Server: " + describe + latency;
 
             // While waiting, it skips the wait and starts the retry count over.
             _reconnectButton.interactable =

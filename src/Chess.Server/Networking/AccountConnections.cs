@@ -14,7 +14,10 @@ public sealed class AccountConnections
     /// Authenticates a connection and closes the account's earlier one.
     /// Returns false, and changes nothing, if the new connection is already closing.
     /// </summary>
-    public bool TryRegister(ClientConnection connection, AuthenticatedUser user)
+    /// <param name="registered">Runs once the connection has its user and before the earlier connection
+    /// is closed, inside this object's lock, with true if there is an earlier connection to replace.
+    /// The matchmaker uses it to hand the account's seat over.</param>
+    public bool TryRegister(ClientConnection connection, AuthenticatedUser user, Action<bool>? registered = null)
     {
         lock (_lock)
         {
@@ -23,7 +26,10 @@ public sealed class AccountConnections
                 return false;
             }
 
-            if (_byUser.TryGetValue(user.UserId, out ClientConnection? earlier))
+            _byUser.TryGetValue(user.UserId, out ClientConnection? earlier);
+            registered?.Invoke(earlier != null);
+
+            if (earlier != null)
             {
                 earlier.Close(DisconnectReason.Replaced,
                     (WebSocketCloseStatus)SocketCloseCodes.Replaced, "Replaced by a newer connection.");

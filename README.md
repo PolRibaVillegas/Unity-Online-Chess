@@ -19,8 +19,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 4 | Accounts and login | Done |
 | 5 | Main scene and matchmaking | Done |
 | 6 | Authoritative match | Done |
-| 7 | Disconnection and reconnection | Next |
-| 8 | Elo and persistence | Pending |
+| 7 | Disconnection and reconnection | Done |
+| 8 | Elo and persistence | Next |
 | 9 | Hardening and testing | Pending |
 | 10 | Deployment and distribution | Pending |
 
@@ -124,7 +124,11 @@ The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\Defaul
 
 To play an online match, log in as two different users (for example, one in the editor and one in a build) and press **Find match** on both. The server decides every move, the clocks and the result. For quick tests, the server can start matches from a chosen position or with less time: see [`docs/protocol.md`](docs/protocol.md).
 
+If a connection is lost during a match, the game keeps the board and reconnects by itself: the player has 60 seconds to return, and a restarted game goes straight back into its match. The rules are in [`docs/protocol.md`](docs/protocol.md), "Disconnection".
+
 To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
+
+To play from another machine on the same network, start the server with `dotnet run --project src/Chess.Server -- --urls=http://0.0.0.0:5260`, and the build with `client.exe -server <server's IPv4 address>:5260` (for testing; Phase 10 replaces it with a configuration file). A saved login is kept per server address. The Phase 7 checklist, [`docs/manual-tests/phase-7.md`](docs/manual-tests/phase-7.md), has the full steps.
 
 ### Tests
 

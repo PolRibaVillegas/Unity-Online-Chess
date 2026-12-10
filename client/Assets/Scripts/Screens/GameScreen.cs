@@ -43,6 +43,13 @@ namespace ChessClient.Screens
         private Button _drawButton;
         private TextMeshProUGUI _drawButtonLabel;
         private GameObject _offerBox;
+        private TextMeshProUGUI _opponentAway;
+        private RectTransform _opponentAwayBox;
+
+        // Shown while the connection is being restored.
+        private RectTransform _reconnectOverlay;
+        private TextMeshProUGUI _reconnectDetail;
+        private Button _retryButton;
 
         // The question on screen, if any, and whether it still makes sense to answer it.
         private RectTransform _confirmDialog;
@@ -118,10 +125,10 @@ namespace ChessClient.Screens
             UiFactory.CreateLabel(
                 _canvas, myName + "  vs  " + match.OpponentName + " (Elo " + match.OpponentElo + ")", 36f,
                 new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(1000f, 80f));
-
             _hud = new GameHud(_canvas);
             // Made before any dialog is opened, so the dialogs cover it.
             _offerBox = CreateOfferBox();
+            _opponentAwayBox = CreateOpponentAwayBox();
             _picker = new PromotionPicker(_canvas);
             _controller = new GameController(
                 () => _online.Position, () => _online.CanMove,
@@ -158,8 +165,67 @@ namespace ChessClient.Screens
             _offerBox.SetActive(_online.CanAnswerDraw);
             if (_confirmDialog != null && !_confirmAllowed()) CloseConfirmDialog();
 
+            if (_online.IsReconnecting && _reconnectOverlay == null) OpenReconnectOverlay();
+            else if (!_online.IsReconnecting) CloseReconnectOverlay();
+            ShowConnectionDetails();
+
             // Once: "View board" closes it for good.
             if (over && !_endShown) OpenEndPanel();
+        }
+
+        // Lighter than the dialogs, so the board and the clocks stay readable under it. It is made last,
+        // so it covers everything else and blocks the board.
+        private void OpenReconnectOverlay()
+        {
+            _reconnectOverlay = UiFactory.CreateOverlay(_canvas, "Reconnecting");
+            _reconnectOverlay.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.35f);
+
+            var center = new Vector2(0.5f, 0.5f);
+            UiFactory.CreateLabel(
+                _reconnectOverlay, OnlineGameTexts.Reconnecting, 56f, center, new Vector2(0f, 170f),
+                new Vector2(900f, 80f));
+            _reconnectDetail = UiFactory.CreateLabel(
+                _reconnectOverlay, "", 36f, center, new Vector2(0f, 100f), new Vector2(900f, 60f));
+            _retryButton = UiFactory.CreateButton(
+                _reconnectOverlay, OnlineGameTexts.RetryNow, center, new Vector2(0f, 10f),
+                AppFlow.Instance.Network.Reconnect);
+            UiFactory.CreateButton(
+                _reconnectOverlay, OnlineGameTexts.BackToMenu, center, new Vector2(0f, -80f),
+                AppFlow.Instance.LeaveMatch);
+            UiFactory.CreateLabel(
+                _reconnectOverlay, OnlineGameTexts.LeaveWarning, 28f, center, new Vector2(0f, -160f),
+                new Vector2(1100f, 60f));
+        }
+
+        private void CloseReconnectOverlay()
+        {
+            if (_reconnectOverlay == null) return;
+
+            Destroy(_reconnectOverlay.gameObject);
+            _reconnectOverlay = null;
+            _reconnectDetail = null;
+            _retryButton = null;
+        }
+
+        // Counted down every frame: the retry wait and the opponent's time to return.
+        private void ShowConnectionDetails()
+        {
+            string away = OnlineGameTexts.OpponentAway(_online.OpponentReturnSecondsLeft);
+            _opponentAwayBox.gameObject.SetActive(away != null);
+            if (away != null)
+            {
+                _opponentAway.text = away;
+                // Above the draw offer box when both are shown (it is 280 high, 30 from the bottom).
+                _opponentAwayBox.anchoredPosition =
+                    new Vector2(30f, _offerBox.activeSelf ? 320f : 30f);
+            }
+
+            if (_reconnectOverlay == null) return;
+
+            NetworkClient network = AppFlow.Instance.Network;
+            _reconnectDetail.text = OnlineGameTexts.ReconnectingDetail(
+                network.State, network.Retry, network.SecondsUntilRetry);
+            _retryButton.interactable = network.State == ConnectionState.WaitingToReconnect;
         }
 
         private void ShowOnlineClocks()
@@ -194,6 +260,22 @@ namespace ChessClient.Screens
 
             box.gameObject.SetActive(false);
             return box.gameObject;
+        }
+
+        // In the bottom-left corner, which is free unless the opponent offers a draw.
+        private RectTransform CreateOpponentAwayBox()
+        {
+            Image box = UiFactory.CreatePanel(
+                _canvas, "Opponent away", Vector2.zero, new Vector2(30f, 30f), new Vector2(360f, 130f));
+            box.color = new Color(0.25f, 0.27f, 0.31f);
+
+            var rect = (RectTransform)box.transform;
+            _opponentAway = UiFactory.CreateLabel(
+                rect, "", 32f, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(340f, 120f));
+            _opponentAway.color = new Color(1f, 0.75f, 0.3f);
+
+            box.gameObject.SetActive(false);
+            return rect;
         }
 
         private void OpenResignDialog() =>
@@ -271,7 +353,12 @@ namespace ChessClient.Screens
             if (_online != null)
             {
                 // The scene may still be running after the game was dropped.
-                if (_online.Phase != OnlineGamePhase.None) ShowOnlineClocks();
+                if (_online.Phase != OnlineGamePhase.None && _resignButton != null)
+                {
+                    ShowOnlineClocks();
+                    ShowConnectionDetails();
+                }
+
                 return;
             }
 

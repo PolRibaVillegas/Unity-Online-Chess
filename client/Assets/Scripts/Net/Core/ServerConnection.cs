@@ -27,6 +27,7 @@ namespace ChessClient.Net
         private readonly CancellationTokenSource _stop = new CancellationTokenSource();
 
         private volatile Session _session;
+        private volatile bool _keepReconnecting;
         private Task _run;
 
         /// <param name="token">The session token from the login. It is sent on every connection.</param>
@@ -41,6 +42,18 @@ namespace ChessClient.Net
 
         /// <summary>Filled by the background threads. The owner empties it.</summary>
         public ConcurrentQueue<NetworkEvent> Events { get; } = new ConcurrentQueue<NetworkEvent>();
+
+        /// <summary>
+        /// On during a match: a lost connection is retried every <see cref="ConnectionSettings.MatchReconnectDelay"/>
+        /// with no limit on the attempts, so the player can return before their disconnect timer runs out.
+        /// It is read before each wait, so it can be set at any time from any thread. A refused login,
+        /// a replaced login and a logout still end the connection for good.
+        /// </summary>
+        public bool KeepReconnecting
+        {
+            get => _keepReconnecting;
+            set => _keepReconnecting = value;
+        }
 
         public void Start()
         {
@@ -74,6 +87,7 @@ namespace ChessClient.Net
         private async Task RunAsync()
         {
             var backoff = new ReconnectBackoff(_settings.FirstReconnectDelay, _settings.MaxReconnectDelay);
+            var random = new Random();
             string finalDetail = null;
             DisconnectCause finalCause = DisconnectCause.Other;
             int retries = 0;
@@ -101,17 +115,29 @@ namespace ChessClient.Net
                         retries = 0;
                     }
 
-                    if (retries >= _settings.MaxReconnectAttempts)
+                    bool inMatch = _keepReconnecting;
+                    if (!inMatch && retries >= _settings.MaxReconnectAttempts)
                     {
                         finalDetail = $"{result.Reason} Gave up after {retries} retries.";
                         break;
                     }
 
                     retries++;
-                    TimeSpan delay = backoff.NextDelay();
-                    Publish(NetworkEvent.StateChanged(ConnectionState.WaitingToReconnect,
-                        $"{result.Reason} Retry {retries} of {_settings.MaxReconnectAttempts} " +
-                        $"in {delay.TotalSeconds:0.0} s."));
+                    TimeSpan delay;
+                    string retry;
+                    if (inMatch)
+                    {
+                        delay = ReconnectBackoff.Vary(_settings.MatchReconnectDelay, random.NextDouble());
+                        retry = $"Retry {retries} (in a match, no limit)";
+                    }
+                    else
+                    {
+                        delay = backoff.NextDelay();
+                        retry = $"Retry {retries} of {_settings.MaxReconnectAttempts}";
+                    }
+
+                    Publish(NetworkEvent.Waiting(
+                        $"{result.Reason} {retry} in {delay.TotalSeconds:0.0} s.", retries, delay));
 
                     await Task.Delay(delay, _stop.Token);
                 }

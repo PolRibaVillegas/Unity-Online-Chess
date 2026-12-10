@@ -34,5 +34,9 @@ namespace ChessClient.Net
         }
 
         public void Reset() => _attempt = 0;
+
+        /// <summary>A fixed wait, varied by up to 20% either way. <paramref name="random"/> is from 0 to 1.</summary>
+        public static TimeSpan Vary(TimeSpan delay, double random) =>
+            TimeSpan.FromMilliseconds(delay.TotalMilliseconds * (0.8 + 0.4 * random));
     }
 }
