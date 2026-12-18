@@ -21,6 +21,7 @@ public class MatchmakingClientTests
             Client.MatchFound += Found.Add;
             Client.MatchEnded += Ended.Add;
             Client.MissedResult += Missed.Add;
+            Client.EloChanged += Elos.Add;
             if (connected) Client.OnConnectionStateChanged(ConnectionState.Connected);
         }
 
@@ -37,6 +38,8 @@ public class MatchmakingClientTests
         public List<MatchEndCause> Ended { get; } = new();
 
         public List<GameOverPayload> Missed { get; } = new();
+
+        public List<int> Elos { get; } = new();
 
         public string LastId => Sent[Sent.Count - 1].Id;
 
@@ -61,10 +64,17 @@ public class MatchmakingClientTests
                 Resumed = resumed
             });
 
-        public void GameOver(string matchId = "m1", bool missed = false) =>
+        public void GameOver(
+            string matchId = "m1", bool missed = false, string color = MatchColors.White, bool rated = true) =>
             Receive(MessageTypes.GameOver, null, new GameOverPayload
             {
                 MatchId = matchId,
+                Color = color,
+                Elo = !rated ? null : new EloChangesPayload
+                {
+                    White = new EloChangePayload { Before = 1200, After = 1216 },
+                    Black = new EloChangePayload { Before = 1200, After = 1184 }
+                },
                 Result = GameResults.White,
                 Reason = GameOverReasons.Abandonment,
                 Clocks = new ClocksPayload
@@ -479,6 +489,41 @@ public class MatchmakingClientTests
         Assert.Equal(2, h.Found.Count);
         Assert.False(h.Client.IsReconnecting);
         Assert.Single(h.Problems);
+    }
+
+    [Theory]
+    [InlineData(MatchColors.White, 1216)]
+    [InlineData(MatchColors.Black, 1184)]
+    public void ARatedGame_ReportsThePlayersNewElo(string color, int elo)
+    {
+        var h = new Harness();
+        h.StartMatch();
+
+        h.GameOver(color: color);
+
+        Assert.Equal(elo, Assert.Single(h.Elos));
+    }
+
+    [Fact]
+    public void AMissedRatedGame_ReportsTheNewElo()
+    {
+        var h = new Harness();
+
+        h.GameOver("old", missed: true, color: MatchColors.Black);
+
+        Assert.Equal(1184, Assert.Single(h.Elos));
+    }
+
+    [Fact]
+    public void AnUnratedGame_ReportsNoElo()
+    {
+        var h = new Harness();
+        h.StartMatch();
+
+        h.GameOver(rated: false);
+
+        Assert.Empty(h.Elos);
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
     }
 
     [Fact]

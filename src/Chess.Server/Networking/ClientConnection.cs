@@ -63,7 +63,7 @@ public sealed class ClientConnection
         }
     }
 
-    /// <summary>Who this connection belongs to, or null until it authenticates. It never changes after that.</summary>
+    /// <summary>Who this connection belongs to, or null until it authenticates. After that only its Elo changes.</summary>
     public AuthenticatedUser? User
     {
         get
@@ -96,6 +96,18 @@ public sealed class ClientConnection
 
             _user = user;
             return true;
+        }
+    }
+
+    /// <summary>Keeps the user's Elo current after a rated match. Does nothing before authentication.</summary>
+    public void UpdateElo(int elo)
+    {
+        lock (_gate)
+        {
+            if (_user != null)
+            {
+                _user = _user with { Elo = elo };
+            }
         }
     }
 

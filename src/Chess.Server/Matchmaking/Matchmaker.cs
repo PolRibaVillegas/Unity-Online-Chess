@@ -3,6 +3,7 @@ using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Auth;
 using Chess.Server.Networking;
+using Chess.Server.Rating;
 
 namespace Chess.Server.Matchmaking;
 
@@ -68,14 +69,16 @@ public sealed class Matchmaker
     private readonly MatchmakingQueue _queue;
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
+    private readonly MatchRecorder _recorder;
     private readonly TimeProvider _time;
     private readonly ILogger<Matchmaker> _logger;
     private bool _stopping;
 
     public Matchmaker(
-        MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, TimeProvider time,
-        ILogger<Matchmaker> logger)
+        MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, MatchRecorder recorder,
+        TimeProvider time, ILogger<Matchmaker> logger)
     {
+        _recorder = recorder;
         _time = time;
         _queue = queue;
         _random = random;
@@ -100,6 +103,7 @@ public sealed class Matchmaker
 
     /// <summary>
     /// Raised once for each match that ends with a result, also when no player is connected to receive it.
+    /// The match has been rated and saved by then, if it could be. The payload has no receiver's color.
     /// It runs while the matchmaker's lock is held: a handler must be quick and must not call the matchmaker.
     /// </summary>
     public event Action<GameOverPayload>? ResultDecided;
@@ -195,8 +199,7 @@ public sealed class Matchmaker
             // cannot start a disconnect timer in it.
             if (over != null)
             {
-                End(room);
-                LogResult(over);
+                Conclude(room, over);
             }
             else
             {
@@ -350,6 +353,7 @@ public sealed class Matchmaker
             // Sent once. If the send is dropped, it is kept for the next login.
             if (_missedResults.Remove(userId, out GameOverPayload? missed))
             {
+                CatchUpElo(connection, missed);
                 if (!Send(connection, MessageTypes.GameOver, null, missed))
                 {
                     _missedResults.TryAdd(userId, missed);
@@ -358,9 +362,16 @@ public sealed class Matchmaker
                 return;
             }
 
+            if (!_recentResults.Remove(userId, out var recent))
+            {
+                return;
+            }
+
+            // Also when it is not sent again: this is the account's last result, so its rating is current.
+            CatchUpElo(connection, recent.Result);
+
             // Sent again at most once, soon after, and only if it may not have arrived.
-            if (_recentResults.Remove(userId, out var recent)
-                && _time.GetElapsedTime(recent.SentAt) < RecentResultLimit
+            if (_time.GetElapsedTime(recent.SentAt) < RecentResultLimit
                 && (replacing || EndedBroken(recent.SentTo)))
             {
                 Send(connection, MessageTypes.GameOver, null, recent.Result);
@@ -620,26 +631,63 @@ public sealed class Matchmaker
     private void Finish(MatchRoom room)
     {
         GameOverPayload over = room.Match.Result()!;
-        End(room);
-        LogResult(over);
+        Conclude(room, over);
         SendResult(room.White, over);
         SendResult(room.Black, over);
+    }
+
+    // Called with the lock held, once per match, before anybody is told the result. Every match that ends
+    // with a result goes through here. The match is removed first, so nothing can end it a second time.
+    private void Conclude(MatchRoom room, GameOverPayload over)
+    {
+        End(room);
+
+        // Waits for the database. Null if nothing was saved: the result then goes out without ratings.
+        if (_recorder.Record(room.Match.ToFinished(room.White.UserId, room.Black.UserId, over)) is { } change)
+        {
+            over.Elo = new EloChangesPayload
+            {
+                White = new EloChangePayload { Before = change.WhiteEloBefore, After = change.WhiteEloAfter },
+                Black = new EloChangePayload { Before = change.BlackEloBefore, After = change.BlackEloAfter }
+            };
+
+            // The next match of these connections starts from the new ratings.
+            room.White.Connection?.UpdateElo(change.WhiteEloAfter);
+            room.Black.Connection?.UpdateElo(change.BlackEloAfter);
+        }
+
+        LogResult(over);
+    }
+
+    // The result as this player gets it.
+    private static GameOverPayload ResultFor(Seat seat, GameOverPayload over, bool missed) => new()
+    {
+        MatchId = over.MatchId,
+        Color = seat.Color == PlayerColor.White ? MatchColors.White : MatchColors.Black,
+        Result = over.Result,
+        Reason = over.Reason,
+        Clocks = over.Clocks,
+        Elo = over.Elo,
+        Missed = missed
+    };
+
+    // A login that read the account's Elo just before its match was rated has the old one.
+    private static void CatchUpElo(ClientConnection connection, GameOverPayload result)
+    {
+        if (result.Elo is { } elo)
+        {
+            connection.UpdateElo(result.Color == MatchColors.White ? elo.White.After : elo.Black.After);
+        }
     }
 
     // Called with the lock held. Sends "game_over" to the seat, or keeps it, marked as missed, for the
     // player's next login if they are offline or the send was dropped. It replaces an older missed result.
     private void SendResult(Seat seat, GameOverPayload over)
     {
-        GameOverPayload missed = new()
-        {
-            MatchId = over.MatchId,
-            Result = over.Result,
-            Reason = over.Reason,
-            Clocks = over.Clocks,
-            Missed = true
-        };
+        GameOverPayload missed = ResultFor(seat, over, missed: true);
 
-        if (seat.Connection is { } connection && SendTo(seat, MessageTypes.GameOver, null, over))
+        if (seat.Connection is { } connection
+            && SendTo(seat, MessageTypes.GameOver, null, ResultFor(seat, over, missed: false)))
         {
             long now = _time.GetTimestamp();
 

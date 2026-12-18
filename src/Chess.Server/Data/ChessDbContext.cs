@@ -15,6 +15,8 @@ public sealed class ChessDbContext : DbContext
 
     public DbSet<Session> Sessions => Set<Session>();
 
+    public DbSet<MatchRecord> Matches => Set<MatchRecord>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UnixMillisecondsConverter>();
@@ -45,6 +47,22 @@ public sealed class ChessDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(s => s.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // A user with matches cannot be deleted, so that no history disappears with them.
+        modelBuilder.Entity<MatchRecord>(match =>
+        {
+            match.Property(m => m.Id).HasMaxLength(MatchRecord.MaxIdLength);
+            match.Property(m => m.Result).HasMaxLength(MatchRecord.MaxResultLength);
+            match.Property(m => m.Reason).HasMaxLength(MatchRecord.MaxReasonLength);
+            match.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(m => m.WhiteId)
+                .OnDelete(DeleteBehavior.Restrict);
+            match.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(m => m.BlackId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

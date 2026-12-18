@@ -32,7 +32,7 @@ namespace Chess.Protocol.Messages
         [JsonProperty("opponentName", Required = Required.Always)]
         public string OpponentName { get; set; }
 
-        /// <summary>The opponent's Elo as it was when they logged in.</summary>
+        /// <summary>The opponent's Elo when the match started.</summary>
         [JsonProperty("opponentElo", Required = Required.Always)]
         public int OpponentElo { get; set; }
 

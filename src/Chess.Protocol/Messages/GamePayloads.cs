@@ -191,11 +191,18 @@ namespace Chess.Protocol.Messages
         public const string NotYourTurn = "not_your_turn";
     }
 
-    /// <summary>Payload of "game_over", sent to both players.</summary>
+    /// <summary>Payload of "game_over". Each player gets their own, which differs in the color.</summary>
     public sealed class GameOverPayload
     {
         [JsonProperty("matchId", Required = Required.Always)]
         public string MatchId { get; set; }
+
+        /// <summary>
+        /// The color the receiver played, one of <see cref="MatchColors"/>. A client that is told a result
+        /// after a login may not know the match any more.
+        /// </summary>
+        [JsonProperty("color", Required = Required.Always)]
+        public string Color { get; set; }
 
         /// <summary>One of <see cref="GameResults"/>.</summary>
         [JsonProperty("result", Required = Required.Always)]
@@ -214,6 +221,30 @@ namespace Chess.Protocol.Messages
         /// </summary>
         [JsonProperty("missed", DefaultValueHandling = DefaultValueHandling.Ignore)]
         public bool Missed { get; set; }
+
+        /// <summary>Both players' ratings, or null if the match could not be saved: then no rating changed.</summary>
+        [JsonProperty("elo", NullValueHandling = NullValueHandling.Ignore)]
+        public EloChangesPayload Elo { get; set; }
+    }
+
+    /// <summary>What a match did to both players' ratings.</summary>
+    public sealed class EloChangesPayload
+    {
+        [JsonProperty("white", Required = Required.Always)]
+        public EloChangePayload White { get; set; }
+
+        [JsonProperty("black", Required = Required.Always)]
+        public EloChangePayload Black { get; set; }
+    }
+
+    /// <summary>One player's rating before and after a match.</summary>
+    public sealed class EloChangePayload
+    {
+        [JsonProperty("before", Required = Required.Always)]
+        public int Before { get; set; }
+
+        [JsonProperty("after", Required = Required.Always)]
+        public int After { get; set; }
     }
 
     public static class GameResults

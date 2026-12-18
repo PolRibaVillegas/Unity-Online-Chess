@@ -215,7 +215,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - A pulled cable is noticed after up to 15 seconds, by both the server and the client, so the 60 seconds start late and the player who stays waits longer.
 - During a match the client retries every 2 seconds for as long as the match lasts on its side, also if the server is down for a long time.
 - While both players are offline the server stops the clocks and the disconnect timer, but each client keeps counting them down on screen until the server's `match_state` corrects them when it returns.
-- The missed-result notice on the main screen names the winning color ("White won"), not "you won", because `game_over` does not say which color the player had.
+- The missed-result notice on the main screen names the winning color ("White won"), not "you won", because `game_over` does not say which color the player had. Phase 8 changed this.
 - "Back to menu" while reconnecting only leaves the match on this client. The match goes on, and the player loses it if they do not return in time.
 - No Elo changes, and no game is saved (Phase 8).
 - Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).
@@ -229,11 +229,24 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 - `EloService`: expected score `E = 1 / (1 + 10^((Rb - Ra) / 400))`, new rating `R' = R + 32 × (S - E)`, where S = 1 / 0.5 / 0. Ratings are rounded to integers. Both updates use the **pre-game** ratings of both players. The update happens in one DB transaction together with saving the match.
 - Tables: `Matches (Id, WhiteId, BlackId, Result, Reason, PgnOrMoves, StartedAt, EndedAt, WhiteEloBefore, BlackEloBefore, WhiteEloAfter, BlackEloAfter)`.
-- `game_over` message includes Elo before, after and the change.
+- `game_over` message includes the Elo before and after for both players (the client works out the change), and the color the receiver played.
 - Client: end-of-game panel shows the Elo change, then "Back to menu" returns to `Main` with the updated Elo.
 - Guarantee a match finalizes **exactly once** (idempotent finalization), even if several end conditions happen at nearly the same time.
 
-**DoD:** after games, ratings are correct (verified by unit tests with hand-computed examples), saved, and visible after restarting both server and client.
+**DoD:** after games, ratings are correct (verified by unit tests with hand-computed examples), saved, and visible after restarting both server and client. The checklist is in [`docs/manual-tests/phase-8.md`](manual-tests/phase-8.md).
+
+**As built** (details in `docs/protocol.md`, "Rating")
+- Every match that ends with a result is saved and rated before the players are told. The key of `Matches` is the match id, so a match cannot be saved twice.
+- `Moves` holds the moves in coordinate notation (`e2e4 e7e5 e7e8q`), and `StartFen` the starting position when it is not the normal one.
+- If the save fails, the result still counts, but no rating changes and the client says that the game was not rated.
+- Matches dropped by a server stop are not saved and not rated.
+- Protocol version 4: `game_over` has `color` and `elo`.
+
+**Known limitations after Phase 8**
+- A match is saved while all matches share one lock. That normally takes a few milliseconds. If another program holds the database's write lock, each save gives up after about 2 seconds and the match stays unrated. Meanwhile every other match waits, and that wait counts against the clock of the player to move (and against a disconnect timer).
+- A match that could not be saved is not tried again.
+- Saved matches cannot be seen in the game yet (Phase 11).
+- The other limitations after Phase 7 still apply.
 
 ### Phase 9: Hardening and testing
 **Goal:** confidence before real users.

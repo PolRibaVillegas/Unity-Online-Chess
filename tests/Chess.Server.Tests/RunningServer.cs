@@ -9,6 +9,7 @@ using Chess.Server.Data;
 using Chess.Server.Matchmaking;
 using Chess.Server.Networking;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -93,6 +94,26 @@ internal sealed class RunningServer : IAsyncDisposable
         await db.SaveChangesAsync();
 
         return token;
+    }
+
+    /// <summary>Reads the database with a new context, so nothing comes from memory.</summary>
+    public async Task<T> QueryAsync<T>(Func<ChessDbContext, Task<T>> query)
+    {
+        await using AsyncServiceScope scope = _app.Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<ChessDbContext>());
+    }
+
+    /// <summary>Holds the database's write lock, like another program would, until the result is disposed.</summary>
+    public IDisposable LockDatabase()
+    {
+        var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = _database.FilePath, Pooling = false
+        }.ToString());
+        connection.Open();
+        // Takes the write lock at once. Closing the connection undoes it.
+        connection.BeginTransaction();
+        return connection;
     }
 
     /// <summary>Makes every token check fail, like a database that has broken.</summary>

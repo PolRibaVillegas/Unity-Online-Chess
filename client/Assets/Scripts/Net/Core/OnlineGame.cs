@@ -158,6 +158,12 @@ namespace ChessClient.Net
         /// <summary>From "game_over": one of <see cref="GameOverReasons"/>, or null.</summary>
         public string Reason { get; private set; }
 
+        /// <summary>
+        /// From "game_over": what the game did to this player's rating. Null before the game is over,
+        /// and after a game the server could not rate.
+        /// </summary>
+        public EloChangePayload MyElo { get; private set; }
+
         public bool IsMovePending => _pendingMove != null;
 
         public bool CanMove =>
@@ -320,6 +326,7 @@ namespace ChessClient.Net
             Position = null;
             Result = null;
             Reason = null;
+            MyElo = null;
             _moves.Clear();
             _startFen = null;
             _startSide = PlayerColor.White;
@@ -438,6 +445,13 @@ namespace ChessClient.Net
             MoveRejected?.Invoke();
         }
 
+        /// <summary>The rating change of the player who got this "game_over", or null if it was not rated.</summary>
+        public static EloChangePayload EloOfReceiver(GameOverPayload over)
+        {
+            if (over.Elo == null) return null;
+            return over.Color == MatchColors.White ? over.Elo.White : over.Elo.Black;
+        }
+
         private void OnGameOver(GameOverPayload over, MessageEnvelope envelope)
         {
             if (!IsLive(over.MatchId)) return;
@@ -453,6 +467,7 @@ namespace ChessClient.Net
             SetClocks(over.Clocks);
             Result = over.Result;
             Reason = over.Reason;
+            MyElo = EloOfReceiver(over);
             Phase = OnlineGamePhase.Over;
             Changed?.Invoke();
         }
