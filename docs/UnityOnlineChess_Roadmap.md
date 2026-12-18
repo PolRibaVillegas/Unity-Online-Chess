@@ -233,11 +233,20 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - Client: end-of-game panel shows the Elo change, then "Back to menu" returns to `Main` with the updated Elo.
 - Guarantee a match finalizes **exactly once** (idempotent finalization), even if several end conditions happen at nearly the same time.
 
-**DoD:** after games, ratings are correct (verified by unit tests with hand-computed examples), saved, and visible after restarting both server and client.
+**DoD:** after games, ratings are correct (verified by unit tests with hand-computed examples), saved, and visible after restarting both server and client. The checklist is in [`docs/manual-tests/phase-8.md`](manual-tests/phase-8.md).
+
+**As built** (details in `docs/protocol.md`, "Rating")
+- Every match that ends with a result is saved and rated before the players are told. The key of `Matches` is the match id, so a match cannot be saved twice.
+- `Moves` holds the moves in coordinate notation (`e2e4 e7e5 e7e8q`), and `StartFen` the starting position when it is not the normal one.
+- If the save fails, the result still counts, but no rating changes and the client says that the game was not rated.
+- Matches dropped by a server stop are not saved and not rated.
+- Protocol version 4: `game_over` has `color` and `elo`.
 
 **Known limitations after Phase 8**
 - A match is saved while all matches share one lock. That normally takes a few milliseconds. If another program holds the database's write lock, each save gives up after about 2 seconds and the match stays unrated. Meanwhile every other match waits, and that wait counts against the clock of the player to move (and against a disconnect timer).
 - A match that could not be saved is not tried again.
+- Saved matches cannot be seen in the game yet (Phase 11).
+- The other limitations after Phase 7 still apply.
 
 ### Phase 9: Hardening and testing
 **Goal:** confidence before real users.
