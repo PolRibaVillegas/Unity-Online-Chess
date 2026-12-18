@@ -229,11 +229,15 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 - `EloService`: expected score `E = 1 / (1 + 10^((Rb - Ra) / 400))`, new rating `R' = R + 32 × (S - E)`, where S = 1 / 0.5 / 0. Ratings are rounded to integers. Both updates use the **pre-game** ratings of both players. The update happens in one DB transaction together with saving the match.
 - Tables: `Matches (Id, WhiteId, BlackId, Result, Reason, PgnOrMoves, StartedAt, EndedAt, WhiteEloBefore, BlackEloBefore, WhiteEloAfter, BlackEloAfter)`.
-- `game_over` message includes Elo before, after and the change.
+- `game_over` message includes the Elo before and after for both players (the client works out the change), and the color the receiver played.
 - Client: end-of-game panel shows the Elo change, then "Back to menu" returns to `Main` with the updated Elo.
 - Guarantee a match finalizes **exactly once** (idempotent finalization), even if several end conditions happen at nearly the same time.
 
 **DoD:** after games, ratings are correct (verified by unit tests with hand-computed examples), saved, and visible after restarting both server and client.
+
+**Known limitations after Phase 8**
+- A match is saved while all matches share one lock. That normally takes a few milliseconds. If another program holds the database's write lock, each save gives up after about 2 seconds and the match stays unrated. Meanwhile every other match waits, and that wait counts against the clock of the player to move (and against a disconnect timer).
+- A match that could not be saved is not tried again.
 
 ### Phase 9: Hardening and testing
 **Goal:** confidence before real users.

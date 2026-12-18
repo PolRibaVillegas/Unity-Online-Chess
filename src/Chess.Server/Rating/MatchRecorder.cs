@@ -1,4 +1,5 @@
 using Chess.Server.Data;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chess.Server.Rating;
@@ -42,7 +43,9 @@ public sealed class MatchRecorder
 
             // The matchmaker waits for this save while every match waits for it. If the file is locked
             // (the default wait is 30 seconds), it is better to give up soon and send the result unrated.
-            db.Database.SetCommandTimeout(SaveTimeout);
+            // Set on the connection, because EF's own command timeout does not cover the start of the
+            // transaction, which is what waits for the lock.
+            ((SqliteConnection)db.Database.GetDbConnection()).DefaultTimeout = (int)SaveTimeout.TotalSeconds;
 
             if (match.WhiteId == match.BlackId)
             {

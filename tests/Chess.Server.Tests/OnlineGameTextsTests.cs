@@ -57,7 +57,7 @@ public class OnlineGameTextsTests
     private void Over(string result, string reason) =>
         Receive(MessageTypes.GameOver, null, new GameOverPayload
         {
-            MatchId = "m1", Result = result, Reason = reason, Clocks = Clocks()
+            MatchId = "m1", Color = MatchColors.White, Result = result, Reason = reason, Clocks = Clocks()
         });
 
     [Fact]

@@ -116,7 +116,8 @@ public class OnlineGameTests
         public void Over(string result, string reason) =>
             Receive(MessageTypes.GameOver, null, new GameOverPayload
             {
-                MatchId = "m1", Result = result, Reason = reason, Clocks = Clocks(white: 1000, whiteGrace: 0)
+                MatchId = "m1", Color = MatchColors.White, Result = result, Reason = reason,
+                Clocks = Clocks(white: 1000, whiteGrace: 0)
             });
 
         public void Offered(string by, string? id = null) =>
@@ -414,7 +415,8 @@ public class OnlineGameTests
 
         h.Receive(MessageTypes.GameOver, null, new GameOverPayload
         {
-            MatchId = "old", Result = GameResults.Draw, Reason = GameOverReasons.Stalemate, Clocks = Clocks()
+            MatchId = "old", Color = MatchColors.White, Result = GameResults.Draw,
+            Reason = GameOverReasons.Stalemate, Clocks = Clocks()
         });
 
         Assert.Equal(OnlineGamePhase.Playing, h.Game.Phase);

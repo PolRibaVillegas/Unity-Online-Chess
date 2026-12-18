@@ -65,6 +65,7 @@ public class MatchmakingClientTests
             Receive(MessageTypes.GameOver, null, new GameOverPayload
             {
                 MatchId = matchId,
+                Color = MatchColors.White,
                 Result = GameResults.White,
                 Reason = GameOverReasons.Abandonment,
                 Clocks = new ClocksPayload

@@ -26,6 +26,7 @@ public class ProtocolCodecTests
         var over = new GameOverPayload
         {
             MatchId = "m",
+            Color = MatchColors.White,
             Result = GameResults.Draw,
             Reason = GameOverReasons.BothDisconnected,
             Clocks = new ClocksPayload { White = new PlayerClockPayload(), Black = new PlayerClockPayload() }
@@ -35,6 +36,34 @@ public class ProtocolCodecTests
 
         over.Missed = true;
         Assert.Contains("\"missed\":true", ProtocolCodec.Encode(MessageTypes.GameOver, null, over));
+    }
+
+    [Fact]
+    public void GameOver_WritesTheEloOnlyWhenTheMatchWasRated()
+    {
+        var over = new GameOverPayload
+        {
+            MatchId = "m",
+            Color = MatchColors.Black,
+            Result = GameResults.White,
+            Reason = GameOverReasons.Checkmate,
+            Clocks = new ClocksPayload { White = new PlayerClockPayload(), Black = new PlayerClockPayload() }
+        };
+
+        string unrated = ProtocolCodec.Encode(MessageTypes.GameOver, null, over);
+        Assert.Contains("\"color\":\"black\"", unrated);
+        Assert.DoesNotContain("elo", unrated);
+
+        over.Elo = new EloChangesPayload
+        {
+            White = new EloChangePayload { Before = 1200, After = 1216 },
+            Black = new EloChangePayload { Before = 1200, After = 1184 }
+        };
+        Assert.Contains(
+            """
+            "elo":{"white":{"before":1200,"after":1216},"black":{"before":1200,"after":1184}}
+            """,
+            ProtocolCodec.Encode(MessageTypes.GameOver, null, over));
     }
 
     [Fact]

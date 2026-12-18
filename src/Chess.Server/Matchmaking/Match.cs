@@ -1,5 +1,6 @@
 using Chess.Core;
 using Chess.Protocol.Messages;
+using Chess.Server.Data;
 
 namespace Chess.Server.Matchmaking;
 
@@ -43,6 +44,7 @@ public sealed class Match
 
     private readonly IGameState _game;
     private readonly string _startFen;
+    private readonly bool _customStart;
     private readonly TimeProvider _time;
 
     // Indexed by color: what was left when the current turn started.
@@ -72,6 +74,7 @@ public sealed class Match
         Id = id;
         _game = startFen == null ? GameState.NewGame() : GameState.FromFen(startFen);
         _startFen = _game.ToFen();
+        _customStart = startFen != null;
         _time = time ?? TimeProvider.System;
         InitialSeconds = initialSeconds;
 
@@ -80,9 +83,13 @@ public sealed class Match
         _remaining = new[] { initial, initial };
         _grace = new[] { grace, grace };
         _turnStarted = _time.GetTimestamp();
+        StartedAt = _time.GetUtcNow();
     }
 
     public string Id { get; }
+
+    /// <summary>The date and time, for the saved match. The clocks do not use it.</summary>
+    public DateTimeOffset StartedAt { get; }
 
     public int InitialSeconds { get; }
 
@@ -461,7 +468,18 @@ public sealed class Match
         Clocks = Clocks()
     };
 
-    /// <summary>How the game ended, or null while it goes on.</summary>
+    /// <summary>The finished match as it is saved. Call it only once there is a result.</summary>
+    public FinishedMatch ToFinished(int whiteId, int blackId, GameOverPayload over) => new(
+        Id, whiteId, blackId, over.Result, over.Reason,
+        _customStart ? _startFen : null,
+        string.Join(' ', _game.History.Select(record => record.Move.ToString())),
+        StartedAt,
+        _time.GetUtcNow());
+
+    /// <summary>
+    /// How the game ended, or null while it goes on. The color of the receiver and the ratings are not
+    /// the match's to know, so they are left empty.
+    /// </summary>
     public GameOverPayload? Result()
     {
         if (_flagged is PlayerColor flagged)

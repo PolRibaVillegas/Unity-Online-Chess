@@ -40,7 +40,7 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `match_state` | Server to client | `matchId`, `startFen`, `moves`, `fen`, `status` (`ongoing`) and `clocks`, all required, plus `drawOfferBy` while an offer is pending and `disconnectMsLeft` while a player is offline |
 | `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion), `fen` and `clocks` |
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
-| `game_over` | Server to client | `matchId`, `result`, `reason` and `clocks`, see [Game](#game), plus `missed`: true for a result sent after a login, left out otherwise |
+| `game_over` | Server to client | `matchId`, `color` (the color the receiver played: `white` or `black`), `result`, `reason` and `clocks`, all required, see [Game](#game), plus `elo` when the match was rated, see [Rating](#rating), and `missed`: true for a result sent after a login, left out otherwise |
 
 Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`.
 
@@ -56,10 +56,10 @@ Both queue messages need an authenticated connection, and both are answered with
 
 ### Pairing and the match
 
-A match is only held in the server's memory.
+A match is only held in the server's memory while it is played. When it ends with a result it is rated and saved, see [Rating](#rating).
 
 - When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
-- The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` and `opponentElo` are the values the opponent had when they logged in. `timeControl` is 300 seconds with no increment and 10 seconds of first-move grace. The clocks start at this moment. After `match_found`, both players get `match_state`, with no `id`.
+- The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` is the name the opponent had when they logged in, and `opponentElo` their Elo when the match started. `timeControl` is 300 seconds with no increment and 10 seconds of first-move grace. The clocks start at this moment. After `match_found`, both players get `match_state`, with no `id`.
 - A player in a match cannot join the queue, also while they are offline and after they return: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
 - No message leaves a match. To give up, a player sends `resign` (see [Game](#game)). Losing the connection does not end the match: see [Disconnection](#disconnection).
 - `match_found` has `resumed` false at pairing, and true when it gives back a match in progress.
@@ -82,7 +82,7 @@ A match belongs to the two accounts, not to their connections.
 - The clocks stop when the server notices the second disconnection, which for a pulled cable can be up to 15 seconds late. Until then the clock of the side to move keeps running.
 - No player sees the clocks stopped for long: they run again as soon as the returning player has been sent the match.
 - **A newer login of the same account** (code 4001 for the older connection) takes over the seat at once. The new connection gets `match_found` with `resumed` true and `match_state` after its `auth_ok`. The opponent is told nothing, and no timer starts. Anything the older connection sends after that is ignored.
-- While the server is stopping, nobody is told about disconnections, and the matches are dropped.
+- While the server is stopping, nobody is told about disconnections, and the matches are dropped: they are not saved and no Elo changes.
 - **A result the player missed:** a player who is not sent the `game_over` of their game gets it after their next login, with `missed` true. This covers a game that ended while they were offline, including a `both_disconnected` draw, which both players get this way. It also covers a game that ended between a new login and its `match_found`, and a send that the server dropped. The missed `game_over` comes right after `auth_ok`, before the reply to any later message.
   - It is sent once. The server keeps at most one per account, a newer one replacing the older, with no time limit, and loses them when it restarts.
   - A client that sends `request_state` for its old match right after `auth_ok` gets the missed `game_over` first, then the `no_match` error.
@@ -115,6 +115,18 @@ When a move ends the game, both players get `move_applied` and then `game_over`,
 | `draw` | `both_disconnected`: both players were offline for 30 seconds |
 
 The repetition and 50-move draws are applied by the server; no player has to claim them.
+
+### Rating
+
+When a match ends with a result, the server rates and saves it, and only then sends `game_over`. Every result in the table above is rated. The new ratings follow the standard Elo formula with K = 32, from both players' ratings before the game, rounded to whole numbers.
+
+```json
+"elo": { "white": { "before": 1200, "after": 1216 }, "black": { "before": 1200, "after": 1184 } }
+```
+
+- Both players get the same `elo`. A client finds its own side with `color`, also for a `missed` result, which has no `match_found` before it.
+- `elo` is left out if the match could not be saved, for example because the database was locked. The result stands, but no rating has changed.
+- The `elo` in `auth_ok` can be older than a `missed` result that follows it. The `after` value is then the current one.
 
 ### Resignation and draw offers
 
@@ -263,4 +275,4 @@ Rate limits: one code per email per minute and 5 per hour, 20 code requests per 
 
 ## Version
 
-The client sends `ProtocolInfo.Version` in the `auth` payload. The server will reject old versions from Phase 9.
+The client sends `ProtocolInfo.Version` (now 4) in the `auth` payload. Version 4 added `color` and `elo` to `game_over`. The server will reject old versions from Phase 9.
