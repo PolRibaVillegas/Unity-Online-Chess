@@ -20,8 +20,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 5 | Main scene and matchmaking | Done |
 | 6 | Authoritative match | Done |
 | 7 | Disconnection and reconnection | Done |
-| 8 | Elo and persistence | Next |
-| 9 | Hardening and testing | Pending |
+| 8 | Elo and persistence | Done |
+| 9 | Hardening and testing | Next |
 | 10 | Deployment and distribution | Pending |
 
 ## Tech stack
