@@ -39,12 +39,13 @@ namespace ChessClient.Net
         public const string YouLose = "You lose";
         public const string Draw = "Draw";
         public const string GameOver = "Game over";
+        public const string NotRated = "Not rated: your Elo did not change";
 
         /// <summary>The text beside the board.</summary>
         public static string Status(OnlineGame game)
         {
             if (game.Phase == OnlineGamePhase.None) return "";
-            if (game.Phase == OnlineGamePhase.Over) return Lines(Title(game), Reason(game.Reason));
+            if (game.Phase == OnlineGamePhase.Over) return Lines(Lines(Title(game), Reason(game.Reason)), Elo(game.MyElo));
             if (game.IsReconnecting) return Reconnecting;
             if (game.Position == null) return game.IsStateInvalid ? LoadFailed : Starting;
             if (game.IsStateInvalid) return UpdateFailed;
@@ -120,6 +121,16 @@ namespace ChessClient.Net
 
             string mine = game.MyColor == PlayerColor.White ? GameResults.White : GameResults.Black;
             return game.Result == mine ? YouWin : YouLose;
+        }
+
+        /// <summary>The player's new rating and the change, such as "Elo 1216 (+16)".</summary>
+        /// <param name="elo">Null for a finished game that the server could not rate.</param>
+        public static string Elo(EloChangePayload elo)
+        {
+            if (elo == null) return NotRated;
+
+            int change = elo.After - elo.Before;
+            return "Elo " + elo.After + " (" + (change < 0 ? "-" : "+") + Math.Abs(change) + ")";
         }
 
         /// <summary>Why the game ended. Empty for a reason this client does not know.</summary>

@@ -73,23 +73,24 @@ namespace ChessClient.Net
 
         /// <summary>
         /// The result of a game that ended while the player was away, such as
-        /// "Your last game ended while you were away: White won (Abandonment)."
-        /// "game_over" does not say which color the player had, so it names the winner's color.
+        /// "Your last game ended while you were away: you lost (Resignation). Elo 1184 (-16)."
         /// </summary>
         public static string MissedResult(GameOverPayload over)
         {
             string result;
             switch (over.Result)
             {
-                case GameResults.White: result = "White won"; break;
-                case GameResults.Black: result = "Black won"; break;
-                case GameResults.Draw: result = "Draw"; break;
-                default: result = "It is over"; break;
+                // The result is the winner's color, and the player's own is in "color".
+                case GameResults.White:
+                case GameResults.Black: result = over.Result == over.Color ? "you won" : "you lost"; break;
+                case GameResults.Draw: result = "draw"; break;
+                default: result = "it is over"; break;
             }
 
             string reason = OnlineGameTexts.Reason(over.Reason).Replace("\n", " ");
             if (reason.Length > 0) result += " (" + reason + ")";
-            return "Your last game ended while you were away: " + result + ".";
+            return "Your last game ended while you were away: " + result + ". " +
+                   OnlineGameTexts.Elo(OnlineGame.EloOfReceiver(over)) + ".";
         }
     }
 }

@@ -174,6 +174,9 @@ namespace ChessClient.Net
         /// </summary>
         public event Action<GameOverPayload> MissedResult;
 
+        /// <summary>Raised with the player's new Elo when a rated game of theirs ends, or ended while they were away.</summary>
+        public event Action<int> EloChanged;
+
         /// <summary>Asks to join the queue. Returns false, sending nothing, if <see cref="CanSearch"/> is false.</summary>
         public bool Search() => CanSearch && StartRequest(MessageTypes.QueueJoin, Request.Join);
 
@@ -344,6 +347,10 @@ namespace ChessClient.Net
         // The game has a result: the player is free to search again, and the screen keeps showing it.
         private void OnGameOver(GameOverPayload over, MessageEnvelope envelope)
         {
+            // Also for a game this client does not follow: the rating is the account's.
+            EloChangePayload elo = OnlineGame.EloOfReceiver(over);
+            if (elo != null) EloChanged?.Invoke(elo.After);
+
             if (State == MatchmakingState.InMatch && CurrentMatch.MatchId == over.MatchId)
             {
                 _finishedMatchId = over.MatchId;

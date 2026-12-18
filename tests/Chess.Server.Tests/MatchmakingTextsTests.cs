@@ -69,13 +69,42 @@ public class MatchmakingTextsTests
         Assert.Equal(expected, MatchmakingTexts.MatchEnded(cause));
 
     [Theory]
-    [InlineData(GameResults.White, GameOverReasons.Abandonment,
-        "Your last game ended while you were away: White won (Abandonment: did not return in time).")]
-    [InlineData(GameResults.Black, GameOverReasons.Resignation,
-        "Your last game ended while you were away: Black won (Resignation).")]
-    [InlineData(GameResults.Draw, GameOverReasons.BothDisconnected,
-        "Your last game ended while you were away: Draw (Both players disconnected).")]
-    [InlineData(GameResults.Draw, "something new", "Your last game ended while you were away: Draw.")]
-    public void MissedResult_NamesTheWinnerAndTheReason(string result, string reason, string expected) =>
-        Assert.Equal(expected, MatchmakingTexts.MissedResult(new GameOverPayload { MatchId = "m1", Result = result, Reason = reason }));
+    [InlineData(MatchColors.Black, GameResults.White, GameOverReasons.Abandonment,
+        "you lost (Abandonment: did not return in time). Elo 1184 (-16).")]
+    [InlineData(MatchColors.White, GameResults.White, GameOverReasons.Resignation, "you won (Resignation). Elo 1216 (+16).")]
+    [InlineData(MatchColors.White, GameResults.Black, GameOverReasons.Timeout, "you lost (Time ran out). Elo 1216 (+16).")]
+    [InlineData(MatchColors.Black, GameResults.Black, GameOverReasons.Checkmate, "you won (Checkmate). Elo 1184 (-16).")]
+    [InlineData(MatchColors.White, GameResults.Draw, "something new", "draw. Elo 1216 (+16).")]
+    [InlineData(MatchColors.White, "something new", "something new", "it is over. Elo 1216 (+16).")]
+    public void MissedResult_IsSeenFromThePlayer(string color, string result, string reason, string expected)
+    {
+        // The ratings only show which side is picked; they do not follow from the result.
+        var over = new GameOverPayload
+        {
+            MatchId = "m1",
+            Color = color,
+            Result = result,
+            Reason = reason,
+            Elo = new EloChangesPayload
+            {
+                White = new EloChangePayload { Before = 1200, After = 1216 },
+                Black = new EloChangePayload { Before = 1200, After = 1184 }
+            }
+        };
+
+        Assert.Equal("Your last game ended while you were away: " + expected, MatchmakingTexts.MissedResult(over));
+    }
+
+    [Fact]
+    public void AMissedResultThatWasNotRated_SaysSo() =>
+        Assert.Equal(
+            "Your last game ended while you were away: draw (Both players disconnected). " +
+            "Not rated: your Elo did not change.",
+            MatchmakingTexts.MissedResult(new GameOverPayload
+            {
+                MatchId = "m1",
+                Color = MatchColors.White,
+                Result = GameResults.Draw,
+                Reason = GameOverReasons.BothDisconnected
+            }));
 }

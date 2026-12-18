@@ -215,7 +215,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - A pulled cable is noticed after up to 15 seconds, by both the server and the client, so the 60 seconds start late and the player who stays waits longer.
 - During a match the client retries every 2 seconds for as long as the match lasts on its side, also if the server is down for a long time.
 - While both players are offline the server stops the clocks and the disconnect timer, but each client keeps counting them down on screen until the server's `match_state` corrects them when it returns.
-- The missed-result notice on the main screen names the winning color ("White won"), not "you won", because `game_over` does not say which color the player had.
+- The missed-result notice on the main screen names the winning color ("White won"), not "you won", because `game_over` does not say which color the player had. Phase 8 changed this.
 - "Back to menu" while reconnecting only leaves the match on this client. The match goes on, and the player loses it if they do not return in time.
 - No Elo changes, and no game is saved (Phase 8).
 - Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).

@@ -102,6 +102,7 @@ namespace ChessClient.App
             Instance.Matchmaking.MatchFound += Instance.OnMatchFound;
             Instance.Matchmaking.MatchEnded += Instance.OnMatchEnded;
             Instance.Matchmaking.MissedResult += Instance.OnMissedResult;
+            Instance.Matchmaking.EloChanged += Instance.OnEloChanged;
             // During a match, a lost connection is retried quickly and without a limit.
             Instance.Matchmaking.Changed += () =>
                 Instance.Network.KeepReconnecting = Instance.Matchmaking.WantsToKeepReconnecting;
@@ -177,6 +178,15 @@ namespace ChessClient.App
         {
             _matchNotice = MatchmakingTexts.MissedResult(over);
             MatchNoticeChanged?.Invoke();
+        }
+
+        // A game was rated. The main screen shows the new Elo, now or when it opens next.
+        private void OnEloChanged(int elo)
+        {
+            if (Session == null) return;
+
+            Session = new PlayerSession(Session.Username, elo);
+            SessionUpdated?.Invoke();
         }
 
         // After the network has handled this frame's messages.

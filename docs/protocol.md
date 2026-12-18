@@ -230,6 +230,7 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
   - A connection that ends for good (replaced login, logout, refused login, a deliberate disconnect, or running out of retries when the faster retries are off) ends the match with the cause "connection lost".
 - A `match_found` with `resumed` true while idle (for example after the game was restarted) starts following that match like a new pairing. One for another match than the current one replaces it.
 - A `game_over` with `missed` true for a match the client was not following is reported once, for the main screen. A `game_over` for the match it has just finished is ignored.
+- The client takes its new Elo from every `game_over` that has `elo`, so the main screen is right without a new login. Without `elo`, it says that the game was not rated.
 - While reconnecting during a match, the player can leave it (`MatchmakingClient.LeaveMatch`). The server is told nothing, and the match goes on there. If the connection comes back while the server still has it, its resumed `match_found` opens it again; if it ended meanwhile, its `game_over` arrives as a missed result.
 - "Reconnect" or "Retry now" (`NetworkClient.Reconnect`) starts a new connection with the same token without passing through "disconnected", so a match is kept.
 - After a saved login is accepted, the game opens the main screen at the end of that frame, unless a resumed `match_found` in the same batch of messages has opened the game.

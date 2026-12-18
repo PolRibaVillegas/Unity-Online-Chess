@@ -54,10 +54,15 @@ public class OnlineGameTextsTests
             Clocks = Clocks()
         });
 
-    private void Over(string result, string reason) =>
+    private void Over(string result, string reason, string color = MatchColors.White, bool rated = true) =>
         Receive(MessageTypes.GameOver, null, new GameOverPayload
         {
-            MatchId = "m1", Color = MatchColors.White, Result = result, Reason = reason, Clocks = Clocks()
+            MatchId = "m1", Color = color, Result = result, Reason = reason, Clocks = Clocks(),
+            Elo = !rated ? null : new EloChangesPayload
+            {
+                White = new EloChangePayload { Before = 1200, After = 1184 },
+                Black = new EloChangePayload { Before = 1200, After = 1216 }
+            }
         });
 
     [Fact]
@@ -156,7 +161,7 @@ public class OnlineGameTextsTests
 
         Over(GameResults.Black, GameOverReasons.Resignation);
         Assert.Null(_game.Position);
-        Assert.Equal("You lose\nResignation", OnlineGameTexts.Status(_game));
+        Assert.Equal("You lose\nResignation\nElo 1184 (-16)", OnlineGameTexts.Status(_game));
     }
 
     [Fact]
@@ -344,12 +349,47 @@ public class OnlineGameTextsTests
     }
 
     [Fact]
-    public void AnUnknownReason_LeavesOnlyTheTitle()
+    public void AnUnknownReason_IsLeftOut()
     {
         Begin();
         State();
         Over(GameResults.Draw, "something_new");
 
-        Assert.Equal("Draw", OnlineGameTexts.Status(_game));
+        Assert.Equal("Draw\nElo 1184 (-16)", OnlineGameTexts.Status(_game));
+    }
+
+    [Theory]
+    [InlineData(1200, 1216, "Elo 1216 (+16)")]
+    [InlineData(1200, 1184, "Elo 1184 (-16)")]
+    [InlineData(1200, 1200, "Elo 1200 (+0)")]
+    public void TheElo_ShowsTheNewRatingAndTheChange(int before, int after, string expected) =>
+        Assert.Equal(expected, OnlineGameTexts.Elo(new EloChangePayload { Before = before, After = after }));
+
+    [Fact]
+    public void TheElo_IsThePlayersOwn()
+    {
+        Begin(isWhite: false);
+        State();
+        Assert.Null(_game.MyElo);
+
+        Over(GameResults.Black, GameOverReasons.Checkmate, MatchColors.Black);
+
+        Assert.Equal("You win\nCheckmate\nElo 1216 (+16)", OnlineGameTexts.Status(_game));
+
+        // The next game starts without it.
+        Begin();
+        Assert.Null(_game.MyElo);
+    }
+
+    [Fact]
+    public void AnUnratedGame_SaysSo()
+    {
+        Begin();
+        State();
+
+        Over(GameResults.White, GameOverReasons.Checkmate, rated: false);
+
+        Assert.Equal(
+            "You win\nCheckmate\nNot rated: your Elo did not change", OnlineGameTexts.Status(_game));
     }
 }

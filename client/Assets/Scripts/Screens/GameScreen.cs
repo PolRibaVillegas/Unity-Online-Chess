@@ -327,10 +327,13 @@ namespace ChessClient.Screens
             UiFactory.CreateLabel(
                 _endPanel, OnlineGameTexts.Reason(_online.Reason), 40f, center, new Vector2(0f, 60f),
                 new Vector2(900f, 110f));
+            UiFactory.CreateLabel(
+                _endPanel, OnlineGameTexts.Elo(_online.MyElo), 40f, center, new Vector2(0f, -30f),
+                new Vector2(900f, 60f));
             UiFactory.CreateButton(
-                _endPanel, OnlineGameTexts.BackToMenu, center, new Vector2(0f, -50f), BackToMenu);
+                _endPanel, OnlineGameTexts.BackToMenu, center, new Vector2(0f, -120f), BackToMenu);
             UiFactory.CreateButton(
-                _endPanel, OnlineGameTexts.ViewBoard, center, new Vector2(0f, -140f), CloseEndPanel);
+                _endPanel, OnlineGameTexts.ViewBoard, center, new Vector2(0f, -210f), CloseEndPanel);
         }
 
         private void CloseEndPanel()
