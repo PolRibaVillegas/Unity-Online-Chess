@@ -1,8 +1,8 @@
 namespace Chess.Protocol
 {
     /// <summary>
-    /// This game's own WebSocket close codes. After <see cref="Replaced"/>, <see cref="AuthFailed"/>
-    /// or <see cref="SessionEnded"/> the client must not reconnect on its own.
+    /// This game's own WebSocket close codes. After <see cref="Replaced"/>, <see cref="AuthFailed"/>,
+    /// <see cref="SessionEnded"/> or <see cref="VersionMismatch"/> the client must not reconnect on its own.
     /// </summary>
     public static class SocketCloseCodes
     {
@@ -17,5 +17,8 @@ namespace Chess.Protocol
 
         /// <summary>No successful "auth" arrived in time. The client may try again.</summary>
         public const int AuthTimeout = 4004;
+
+        /// <summary>The client uses another protocol version. The session token is still valid.</summary>
+        public const int VersionMismatch = 4005;
     }
 }

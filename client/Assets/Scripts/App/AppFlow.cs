@@ -2,6 +2,7 @@ using Chess.Protocol;
 using Chess.Protocol.Auth;
 using Chess.Protocol.Messages;
 using ChessClient.Net;
+using ChessClient.Screens;
 using System;
 using System.IO;
 using System.Threading;
@@ -57,6 +58,9 @@ namespace ChessClient.App
         // A saved login was accepted: the main screen opens at the end of the frame, unless a match
         // given back in the same batch of messages has opened the Game scene.
         private bool _mainPending;
+
+        // The server refused this version of the game. Its screen stays until the game is closed.
+        private bool _versionRefused;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void Create()
@@ -237,7 +241,17 @@ namespace ChessClient.App
         // When the server ends the login for good, the player returns to the login screen from any scene.
         private void OnConnectionStateChanged(ConnectionState state)
         {
-            if (state != ConnectionState.Disconnected || !_memory.HasLogin) return;
+            if (state != ConnectionState.Disconnected) return;
+
+            // The login is kept, so the player is still logged in after updating.
+            string wrongVersion = ConnectionTexts.WrongVersion(Network.DisconnectCause);
+            if (wrongVersion != null && !_versionRefused)
+            {
+                _versionRefused = true;
+                VersionScreen.Show(wrongVersion);
+            }
+
+            if (!_memory.HasLogin) return;
 
             // Null for a deliberate disconnect and when the retries ran out: the login is kept.
             DisconnectCause cause = Network.DisconnectCause;

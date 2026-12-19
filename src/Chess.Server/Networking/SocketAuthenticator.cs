@@ -6,7 +6,7 @@ using Chess.Server.Matchmaking;
 
 namespace Chess.Server.Networking;
 
-/// <summary>Handles "auth": checks the session token and gives the connection its account.</summary>
+/// <summary>Handles "auth": checks the protocol version and the session token, and gives the connection its account.</summary>
 public sealed class SocketAuthenticator
 {
     private readonly IServiceScopeFactory _scopes;
@@ -37,6 +37,17 @@ public sealed class SocketAuthenticator
             _logger.LogWarning(
                 "Client {ConnectionId} uses protocol version {ClientVersion}; the server uses {ServerVersion}.",
                 connection.Id, auth.ProtocolVersion, ProtocolInfo.Version);
+
+            // Before the token is looked at, and not "auth_failed": the token may be fine, so the client keeps it.
+            connection.Send(ProtocolCodec.Encode(MessageTypes.Error, requestId, new ErrorPayload
+            {
+                Code = ErrorCodes.VersionMismatch,
+                Message = $"The server uses protocol version {ProtocolInfo.Version}.",
+                ServerVersion = ProtocolInfo.Version
+            }));
+            connection.Close(DisconnectReason.VersionMismatch,
+                (WebSocketCloseStatus)SocketCloseCodes.VersionMismatch, "Another protocol version.");
+            return;
         }
 
         try

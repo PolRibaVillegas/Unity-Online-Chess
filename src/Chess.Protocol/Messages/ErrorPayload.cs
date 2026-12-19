@@ -12,5 +12,9 @@ namespace Chess.Protocol.Messages
         /// <summary>A description for logs and debugging. Code should not depend on its wording.</summary>
         [JsonProperty("message", Required = Required.Always)]
         public string Message { get; set; }
+
+        /// <summary>The server's <see cref="ProtocolInfo.Version"/>, only with <see cref="ErrorCodes.VersionMismatch"/>.</summary>
+        [JsonProperty("serverVersion", NullValueHandling = NullValueHandling.Ignore)]
+        public int? ServerVersion { get; set; }
     }
 }

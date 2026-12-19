@@ -27,6 +27,9 @@ public enum DisconnectReason
     /// <summary>The session token was not accepted.</summary>
     AuthenticationFailed,
 
+    /// <summary>The client uses another protocol version.</summary>
+    VersionMismatch,
+
     /// <summary>The client did not authenticate in time.</summary>
     AuthenticationTimeout,
 

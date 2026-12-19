@@ -55,25 +55,11 @@ namespace ChessClient.Screens
 
             ConnectionState state = _network.State;
             string latency = _network.LatencyMs == null ? "" : $"  |  Latency {_network.LatencyMs} ms";
-            string describe = state == ConnectionState.WaitingToReconnect && _network.KeepReconnecting
-                ? "Reconnecting (in a match)"
-                : Describe(state);
-            _status.text = "Server: " + describe + latency;
+            _status.text = ConnectionTexts.Panel(state, _network.KeepReconnecting, _network.GaveUp) + latency;
 
             // While waiting, it skips the wait and starts the retry count over.
             _reconnectButton.interactable =
                 state == ConnectionState.Disconnected || state == ConnectionState.WaitingToReconnect;
-        }
-
-        private static string Describe(ConnectionState state)
-        {
-            switch (state)
-            {
-                case ConnectionState.Connected: return "Connected";
-                case ConnectionState.Connecting: return "Connecting...";
-                case ConnectionState.WaitingToReconnect: return "Waiting to reconnect";
-                default: return "Disconnected";
-            }
         }
     }
 }

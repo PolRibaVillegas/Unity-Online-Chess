@@ -22,7 +22,7 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `pong` | Server to client | none |
 | `echo` | Client to server | `text` (string, required) |
 | `echo_reply` | Server to client | `text`, unchanged |
-| `error` | Server to client | `code` and `message` (strings, required) |
+| `error` | Server to client | `code` and `message` (strings, required), and `serverVersion` (integer) with `version_mismatch` |
 | `auth` | Client to server | `token` (string) and `protocolVersion` (integer), both required |
 | `auth_ok` | Server to client | `username` (string) and `elo` (integer) |
 | `auth_failed` | Server to client | `reason`: `invalid_token` |
@@ -42,7 +42,7 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
 | `game_over` | Server to client | `matchId`, `color` (the color the receiver played: `white` or `black`), `result`, `reason` and `clocks`, all required, see [Game](#game), plus `elo` when the match was rated, see [Rating](#rating), and `missed`: true for a result sent after a login, left out otherwise |
 
-Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`.
+Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`.
 
 ## Matchmaking
 
@@ -191,6 +191,7 @@ The server closes the connection in these cases:
 | 4002 | The token is unknown, expired or logged out; sent after `auth_failed` |
 | 4003 | The session of this connection was logged out |
 | 4004 | No successful `auth` in time |
+| 4005 | The client uses another protocol version; sent after the `version_mismatch` error |
 
 A connection dropped for being silent, or for not reading its messages, gets no close code.
 
@@ -204,7 +205,7 @@ A client opens the WebSocket only when it has a session token from the HTTP logi
 - An account has one connection. A newer one closes the older one with 4001, and takes over its match (see [Disconnection](#disconnection)). The older session stays valid.
 - Logout closes the connection that uses that session. Other sessions of the account are not affected.
 - Expiry is checked only on `auth`. A session that expires while connected stays connected until the next connection.
-- `protocolVersion` is logged when it differs from the server's, and is not rejected yet.
+- `protocolVersion` must be exactly the server's: see [Version](#version). It is checked before the token.
 
 ## Heartbeat
 
@@ -216,7 +217,7 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
 ## Client behavior
 
 - On every connection, including reconnections, the client sends `auth` first. It counts as connected, and sends other requests, only after `auth_ok`.
-- It does not reconnect after `auth_failed` or the close codes 4001, 4002 and 4003. After other closes, including 1011 and 4004, it reconnects with the same token.
+- It does not reconnect after `auth_failed` or a `version_mismatch` error, or the close codes 4001, 4002, 4003 and 4005. After other closes, including 1011 and 4004, it reconnects with the same token.
 - The client also drops a connection after 15 seconds without any message from the server.
 - It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection with an accepted login.
 - After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection with an accepted login.
@@ -276,4 +277,15 @@ Rate limits: one code per email per minute and 5 per hour, 20 code requests per 
 
 ## Version
 
-The client sends `ProtocolInfo.Version` (now 4) in the `auth` payload. Version 4 added `color` and `elo` to `game_over`. The server will reject old versions from Phase 9.
+The client sends `ProtocolInfo.Version` (now 5) in the `auth` payload, and the server accepts only its own version. Any other, older or newer, gets an `error` with `version_mismatch` and `serverVersion`, and the connection is closed with 4005:
+
+```json
+{ "type": "error", "id": "a1", "payload": { "code": "version_mismatch", "message": "The server uses protocol version 5.", "serverVersion": 5 } }
+```
+
+- The token is not looked at, so the session stays valid, and the account's open connection and match are not affected.
+- The client compares `serverVersion` with its own version to tell which side is the old one. It shows a message over the whole screen, does not retry, and keeps the saved login. With only the close code, it takes itself to be the old one.
+- The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
+- Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
+
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check.
