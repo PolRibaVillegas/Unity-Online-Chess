@@ -27,32 +27,29 @@ public class WebSocketEndpointTests
     }
 
     [Fact]
-    public async Task Echo_RepliesArriveInOrderWithTheirTextAndId()
+    public async Task Replies_ArriveInOrderWithTheIdUnchanged()
     {
         await using var server = await RunningServer.StartAsync();
         using var client = await server.ConnectAuthenticatedAsync();
 
-        for (int i = 0; i < 50; i++)
+        for (int i = 0; i < 30; i++)
         {
-            await client.SendTextAsync(
-                ProtocolCodec.Encode(MessageTypes.Echo, i.ToString(), new EchoPayload { Text = "ñ ♞ " + i }));
+            await client.SendTextAsync(ProtocolCodec.Encode(MessageTypes.Ping, "ñ ♞ " + i));
         }
 
-        for (int i = 0; i < 50; i++)
+        for (int i = 0; i < 30; i++)
         {
             MessageEnvelope reply = await client.ReceiveMessageAsync();
 
-            Assert.Equal(MessageTypes.EchoReply, reply.Type);
-            Assert.Equal(i.ToString(), reply.Id);
-            Assert.True(ProtocolCodec.TryReadPayload(reply, out EchoPayload echo));
-            Assert.Equal("ñ ♞ " + i, echo.Text);
+            Assert.Equal(MessageTypes.Pong, reply.Type);
+            Assert.Equal("ñ ♞ " + i, reply.Id);
         }
     }
 
     [Theory]
     [InlineData("hello", ErrorCodes.InvalidMessage, null)]
     [InlineData("""{"type":"dance","id":"4"}""", ErrorCodes.UnknownType, "4")]
-    [InlineData("""{"type":"echo","id":"5","payload":{}}""", ErrorCodes.InvalidPayload, "5")]
+    [InlineData("""{"type":"request_state","id":"5","payload":{}}""", ErrorCodes.InvalidPayload, "5")]
     public async Task BadMessage_GetsAnErrorAndTheConnectionStaysOpen(string text, string code, string? id)
     {
         await using var server = await RunningServer.StartAsync();
@@ -226,13 +223,18 @@ public class WebSocketEndpointTests
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    [Fact]
-    public async Task InvalidSettings_StopTheServerFromStarting()
+    [Theory]
+    [InlineData("HeartbeatTimeout=00:00:00")]
+    [InlineData("MessageBurst=0")]
+    [InlineData("MessagesPerSecond=0")]
+    [InlineData("MessagesPerSecond=NaN")]
+    [InlineData("MaxConnections=0")]
+    public async Task InvalidSettings_StopTheServerFromStarting(string setting)
     {
         await using WebApplication app = ServerApp.Create(new[]
         {
             "--urls=http://127.0.0.1:0",
-            "--WebSocket:HeartbeatTimeout=00:00:00"
+            "--WebSocket:" + setting
         });
 
         await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync());

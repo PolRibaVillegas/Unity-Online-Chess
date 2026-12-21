@@ -45,11 +45,11 @@ public class ClientConnectionTests
         await client.WaitForStateAsync(ConnectionState.Connected);
 
         Assert.True(client.Connection.Send(
-            ProtocolCodec.Encode(MessageTypes.Echo, "r1", new EchoPayload { Text = "hello" })));
+            ProtocolCodec.Encode(MessageTypes.QueueLeave, "r1")));
 
         // "auth_ok" is also passed on, so the wait is for the reply itself.
         NetworkEvent reply = await client.WaitForAsync(e =>
-            e.Kind == NetworkEventKind.MessageReceived && e.Message.Type == MessageTypes.EchoReply);
+            e.Kind == NetworkEventKind.MessageReceived && e.Message.Type == MessageTypes.QueueStatus);
         Assert.Equal("r1", reply.Message.Id);
     }
 

@@ -185,7 +185,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 **Known limitations after Phase 6**
 - A disconnect, including one caused by a message that closes the connection, drops the match with no result, even in a lost position (unless the time had already run out). Phase 7 changed this.
 - No Elo changes, and no game is saved (Phase 8).
-- Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).
+- Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share. Phase 9 added a limit.
 - If client and server ever disagree, the final board can miss the last move when the game ends during a resync. If the first game state cannot be read at all, the screen stays on "Starting the game..." until the server ends the game.
 - A draw offer cannot be withdrawn.
 - If `match_found` has an unknown color (a server bug or mismatched versions), the client resigns, so the opponent wins.
@@ -218,7 +218,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - The missed-result notice on the main screen names the winning color ("White won"), not "you won", because `game_over` does not say which color the player had. Phase 8 changed this.
 - "Back to menu" while reconnecting only leaves the match on this client. The match goes on, and the player loses it if they do not return in time.
 - No Elo changes, and no game is saved (Phase 8).
-- Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share (Phase 9).
+- Matches have no message rate limit. A client that floods the server can grow its logs and slow the lock that all matches share. Phase 9 added a limit.
 - If client and server ever disagree, the final board can miss the last move when the game ends during a resync. If the first game state cannot be read at all, the screen stays on "Starting the game..." until the server ends the game.
 - A draw offer cannot be withdrawn.
 - If `match_found` has an unknown color (a server bug or mismatched versions), the client resigns, so the opponent wins.
@@ -268,7 +268,8 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 2. **Tunnel** (Cloudflare Tunnel or Tailscale) exposing the server from your PC for friend test sessions. The client server address goes in a config file.
 3. **VPS** (small EU server): Docker image for `Chess.Server`, SQLite file on a persistent volume with backups, Caddy as reverse proxy for automatic HTTPS (so the client uses `wss://` and `https://`).
 4. Real email provider configured (secrets through environment variables, never in Git).
-5. Windows build of the client (a zip or simple installer) with a server address config. Version it.
+5. A limit on connections per IP address, using the real address behind the tunnel or proxy. Until then, one computer can fill all 1000 places, and a player who loses the connection meanwhile cannot return to their match in time.
+6. Windows build of the client (a zip or simple installer) with a server address config. Version it.
 
 **DoD:** a friend on another network can install the build, register, receive the email code, play a rated game against you and see their Elo update.
 

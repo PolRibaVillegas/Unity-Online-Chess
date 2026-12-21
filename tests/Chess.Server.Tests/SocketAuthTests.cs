@@ -25,8 +25,8 @@ public class SocketAuthTests
         Assert.Equal("PolR", user.Username);
         Assert.Equal(1200, user.Elo);
 
-        await client.SendTextAsync(ProtocolCodec.Encode(MessageTypes.Echo, "8", new EchoPayload { Text = "hi" }));
-        Assert.Equal(MessageTypes.EchoReply, (await client.ReceiveMessageAsync()).Type);
+        await client.SendTextAsync(ProtocolCodec.Encode(MessageTypes.QueueLeave, "8"));
+        Assert.Equal(MessageTypes.QueueStatus, (await client.ReceiveMessageAsync()).Type);
     }
 
     [Theory]
@@ -56,7 +56,7 @@ public class SocketAuthTests
     }
 
     [Theory]
-    [InlineData("""{"type":"echo","id":"3","payload":{"text":"hi"}}""")]
+    [InlineData("""{"type":"queue_join","id":"3"}""")]
     [InlineData("""{"type":"dance","id":"3"}""")]
     public async Task BeforeAuthentication_OtherMessagesAreRefused(string message)
     {

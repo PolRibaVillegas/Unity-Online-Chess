@@ -20,5 +20,8 @@ namespace Chess.Protocol
 
         /// <summary>The client uses another protocol version. The session token is still valid.</summary>
         public const int VersionMismatch = 4005;
+
+        /// <summary>The client sent messages faster than the server allows. It may connect again.</summary>
+        public const int TooManyMessages = 4006;
     }
 }

@@ -9,9 +9,9 @@ public class ProtocolCodecTests
     [Fact]
     public void Encode_WritesTypeIdAndPayload()
     {
-        string json = ProtocolCodec.Encode(MessageTypes.Echo, "7", new EchoPayload { Text = "hello" });
+        string json = ProtocolCodec.Encode(MessageTypes.RequestState, "7", new RequestStatePayload { MatchId = "hello" });
 
-        Assert.Equal("""{"type":"echo","id":"7","payload":{"text":"hello"}}""", json);
+        Assert.Equal("""{"type":"request_state","id":"7","payload":{"matchId":"hello"}}""", json);
     }
 
     [Fact]
@@ -69,13 +69,13 @@ public class ProtocolCodecTests
     [Fact]
     public void Encode_DoesNotModifyTheEnvelope()
     {
-        var envelope = new MessageEnvelope(MessageTypes.Echo, "1", new JObject { ["text"] = "a" });
+        var envelope = new MessageEnvelope(MessageTypes.RequestState, "1", new JObject { ["matchId"] = "a" });
 
         string first = ProtocolCodec.Encode(envelope);
         string second = ProtocolCodec.Encode(envelope);
 
         Assert.Equal(first, second);
-        Assert.Equal("a", (string?)envelope.Payload["text"]);
+        Assert.Equal("a", (string?)envelope.Payload["matchId"]);
     }
 
     [Fact]
@@ -98,12 +98,12 @@ public class ProtocolCodecTests
     [InlineData("2026-11-28T13:25:00+01:00")]
     [InlineData("quotes \" backslash \\ newline \n")]
     [InlineData("ñ ♞ 😀")]
-    public void Echo_TextRoundTripsUnchanged(string text)
+    public void Text_RoundTripsUnchanged(string text)
     {
-        string json = ProtocolCodec.Encode(MessageTypes.Echo, "1", new EchoPayload { Text = text });
+        string json = ProtocolCodec.Encode(MessageTypes.RequestState, "1", new RequestStatePayload { MatchId = text });
 
-        Assert.True(ProtocolCodec.TryReadPayload(Decode(json), out EchoPayload received));
-        Assert.Equal(text, received.Text);
+        Assert.True(ProtocolCodec.TryReadPayload(Decode(json), out RequestStatePayload received));
+        Assert.Equal(text, received.MatchId);
     }
 
     [Theory]
@@ -162,21 +162,21 @@ public class ProtocolCodecTests
     {
         int levels = ProtocolCodec.MaxDepth + 1;
         string nested = new string('[', levels) + new string(']', levels);
-        string json = "{\"type\":\"echo\",\"payload\":{\"text\":" + nested + "}}";
+        string json = "{\"type\":\"request_state\",\"payload\":{\"matchId\":" + nested + "}}";
 
         Assert.False(ProtocolCodec.TryDecode(json, out _, out _));
     }
 
     [Theory]
     [InlineData("{}")]
-    [InlineData("""{"text":null}""")]
-    [InlineData("""{"text":{}}""")]
-    [InlineData("""{"text":[1]}""")]
+    [InlineData("""{"matchId":null}""")]
+    [InlineData("""{"matchId":{}}""")]
+    [InlineData("""{"matchId":[1]}""")]
     public void TryReadPayload_RejectsAMissingNullOrStructuredRequiredField(string payload)
     {
-        MessageEnvelope envelope = Decode("{\"type\":\"echo\",\"payload\":" + payload + "}");
+        MessageEnvelope envelope = Decode("{\"type\":\"request_state\",\"payload\":" + payload + "}");
 
-        Assert.False(ProtocolCodec.TryReadPayload(envelope, out EchoPayload received));
+        Assert.False(ProtocolCodec.TryReadPayload(envelope, out RequestStatePayload received));
         Assert.Null(received);
     }
 
@@ -184,10 +184,10 @@ public class ProtocolCodecTests
     public void TryReadPayload_IgnoresUnknownFieldsAndTypeHints()
     {
         MessageEnvelope envelope = Decode(
-            """{"type":"echo","payload":{"$type":"System.Version, System.Runtime","text":"a","extra":1}}""");
+            """{"type":"request_state","payload":{"$type":"System.Version, System.Runtime","matchId":"a","extra":1}}""");
 
-        Assert.True(ProtocolCodec.TryReadPayload(envelope, out EchoPayload received));
-        Assert.Equal("a", received.Text);
+        Assert.True(ProtocolCodec.TryReadPayload(envelope, out RequestStatePayload received));
+        Assert.Equal("a", received.MatchId);
     }
 
     private static MessageEnvelope Decode(string json)

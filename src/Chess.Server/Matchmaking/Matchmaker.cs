@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Chess.Core;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
@@ -785,7 +786,9 @@ public sealed class Matchmaker
     // Called with the lock held.
     private void Reject(MatchRoom room, Seat sender, string? requestId, MoveVerdict verdict)
     {
-        _logger.LogInformation("Match {MatchId}: a move was rejected ({Verdict}).", room.Match.Id, verdict);
+        _logger.Log(
+            sender.Connection?.CountRejection(LogLevel.Information) ?? LogLevel.Information,
+            "Match {MatchId}: a move was rejected ({Verdict}).", room.Match.Id, verdict);
 
         string reason = verdict == MoveVerdict.NotYourTurn
             ? MoveRejectReasons.NotYourTurn
@@ -801,28 +804,49 @@ public sealed class Matchmaker
         // Each join adds one player, so one pair at most, but a loop costs nothing and cannot miss one.
         while (_queue.TryTakePair(out ClientConnection? first, out ClientConnection? second))
         {
-            bool firstIsWhite = _random.FirstPlayerIsWhite();
-            ClientConnection white = firstIsWhite ? first! : second!;
-            ClientConnection black = firstIsWhite ? second! : first!;
-            var room = new MatchRoom(
-                new Match(Guid.NewGuid().ToString("N"), _settings.StartFen, _time, _settings.InitialSeconds),
-                new Seat(PlayerColor.White, white.User!, white),
-                new Seat(PlayerColor.Black, black.User!, black));
-
-            _rooms[room.White.UserId] = room;
-            _rooms[room.Black.UserId] = room;
-            _logger.LogInformation(
-                "Match {MatchId} started: {White} (white) against {Black} (black). Matches: {Count}",
-                room.Match.Id, room.White.Username, room.Black.Username, _rooms.Count / 2);
-
-            room.Timer = _time.CreateTimer(
-                _ => OnTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            Schedule(room);
-
-            // A send that fails takes that player offline at once, with a running disconnect timer.
-            Introduce(room, room.White, resumed: false);
-            Introduce(room, room.Black, resumed: false);
+            MatchRoom? room = null;
+            try
+            {
+                room = StartMatch(first!, second!);
+                Introduce(room, room.White, resumed: false);
+                Introduce(room, room.Black, resumed: false);
+            }
+            catch (Exception exception)
+            {
+                // Both have left the queue, so neither may stay connected and believe they are searching.
+                // The clients connect again on their own. No match may be left behind either.
+                _logger.LogError(exception, "Two players could not be paired.");
+                if (room is { Ended: false }) End(room);
+                foreach (ClientConnection player in new[] { first!, second! })
+                {
+                    player.Close(DisconnectReason.ServerError,
+                        WebSocketCloseStatus.InternalServerError, "The server could not start the match.");
+                }
+            }
         }
+    }
+
+    // Called with the lock held. Creates the match and starts its clock. Nobody has been told yet.
+    private MatchRoom StartMatch(ClientConnection first, ClientConnection second)
+    {
+        bool firstIsWhite = _random.FirstPlayerIsWhite();
+        ClientConnection white = firstIsWhite ? first : second;
+        ClientConnection black = firstIsWhite ? second : first;
+        var room = new MatchRoom(
+            new Match(Guid.NewGuid().ToString("N"), _settings.StartFen, _time, _settings.InitialSeconds),
+            new Seat(PlayerColor.White, white.User!, white),
+            new Seat(PlayerColor.Black, black.User!, black));
+        room.Timer = _time.CreateTimer(
+            _ => OnTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        Schedule(room);
+
+        // Last, so that a failure above leaves nothing behind.
+        _rooms[room.White.UserId] = room;
+        _rooms[room.Black.UserId] = room;
+        _logger.LogInformation(
+            "Match {MatchId} started: {White} (white) against {Black} (black). Matches: {Count}",
+            room.Match.Id, room.White.Username, room.Black.Username, _rooms.Count / 2);
+        return room;
     }
 
     // Called with the lock held.

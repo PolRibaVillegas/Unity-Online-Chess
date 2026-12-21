@@ -44,10 +44,12 @@ internal sealed class RunningServer : IAsyncDisposable
 
     /// <param name="heartbeatTimeout">The default is long, so that it cannot affect unrelated tests.</param>
     /// <param name="authenticationTimeout">Long by default, for the same reason.</param>
+    /// <param name="settings">Other settings, such as "WebSocket:MessageBurst=5".</param>
     public static async Task<RunningServer> StartAsync(
         string heartbeatTimeout = "00:00:30",
         string authenticationTimeout = "00:00:30",
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        params string[] settings)
     {
         var database = new TestDatabase();
         WebApplication app = ServerApp.Create(new[]
@@ -58,7 +60,7 @@ internal sealed class RunningServer : IAsyncDisposable
             "--WebSocket:AuthenticationTimeout=" + authenticationTimeout,
             "--WebSocket:CloseTimeout=00:00:02",
             "--WebSocket:MaxMessageBytes=8192"
-        }, configureServices);
+        }.Concat(settings.Select(setting => "--" + setting)).ToArray(), configureServices);
         var server = new RunningServer(app, database);
         await app.StartAsync();
         return server;

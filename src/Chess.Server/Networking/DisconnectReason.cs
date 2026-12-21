@@ -18,6 +18,9 @@ public enum DisconnectReason
     /// <summary>The client did not read its messages fast enough.</summary>
     SendQueueFull,
 
+    /// <summary>The client sent messages faster than the limit.</summary>
+    TooManyMessages,
+
     /// <summary>The server is stopping.</summary>
     ServerShutdown,
 

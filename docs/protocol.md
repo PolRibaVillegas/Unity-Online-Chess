@@ -5,7 +5,7 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 ## Envelope
 
 ```json
-{ "type": "echo", "id": "7", "payload": { "text": "hello" } }
+{ "type": "request_state", "id": "7", "payload": { "matchId": "3f2b..." } }
 ```
 
 | Field | Rules |
@@ -20,8 +20,6 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 |---|---|---|
 | `ping` | Client to server | none |
 | `pong` | Server to client | none |
-| `echo` | Client to server | `text` (string, required) |
-| `echo_reply` | Server to client | `text`, unchanged |
 | `error` | Server to client | `code` and `message` (strings, required), and `serverVersion` (integer) with `version_mismatch` |
 | `auth` | Client to server | `token` (string) and `protocolVersion` (integer), both required |
 | `auth_ok` | Server to client | `username` (string) and `elo` (integer) |
@@ -186,14 +184,25 @@ The server closes the connection in these cases:
 | 1003 | Binary message |
 | 1007 | Text that is not valid UTF-8 |
 | 1009 | Message larger than 8 KB |
-| 1011 | The server could not check the login. This is temporary |
+| 1011 | The server failed: it could not check the login, or could not handle a message. This is temporary |
 | 4001 | A newer connection logged in to the same account |
 | 4002 | The token is unknown, expired or logged out; sent after `auth_failed` |
 | 4003 | The session of this connection was logged out |
 | 4004 | No successful `auth` in time |
 | 4005 | The client uses another protocol version; sent after the `version_mismatch` error |
+| 4006 | Too many messages, see [Limits](#limits) |
 
 A connection dropped for being silent, or for not reading its messages, gets no close code.
+
+### Limits
+
+- A client can send 40 messages at once, and then 10 per second on average. Every complete message counts, also `ping`, `auth` and unreadable ones. One more closes the connection with 4006, and that message is not handled. The client may connect again; in a match this is a normal disconnection.
+- A message can arrive in at most 64 fragments. More close the connection with 4006 too.
+- The allowance belongs to the connection, so a new connection starts with a full one.
+- The server accepts 1000 open connections, logged in or not. Above that, `/ws` answers with HTTP 503.
+- The first 5 rejected messages of a connection are logged one by one, and the rest only at the Debug level. When the connection ends, one line gives the total.
+
+The values are in the `WebSocket` section of `appsettings.json`. There is no limit per IP address yet (Phase 10).
 
 ## Authentication
 
@@ -217,7 +226,7 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
 ## Client behavior
 
 - On every connection, including reconnections, the client sends `auth` first. It counts as connected, and sends other requests, only after `auth_ok`.
-- It does not reconnect after `auth_failed` or a `version_mismatch` error, or the close codes 4001, 4002, 4003 and 4005. After other closes, including 1011 and 4004, it reconnects with the same token.
+- It does not reconnect after `auth_failed` or a `version_mismatch` error, or the close codes 4001, 4002, 4003 and 4005. After other closes, including 1011, 4004 and 4006, it reconnects with the same token.
 - The client also drops a connection after 15 seconds without any message from the server.
 - It reconnects after about 1, 2, 4, 8, 16 and then every 30 seconds, each varied by up to 20% (never above 30). The waits start over after a connection with an accepted login.
 - After 10 retries in a row it gives up and stays disconnected until asked to reconnect. The count also starts over after a connection with an accepted login.
@@ -288,4 +297,4 @@ The client sends `ProtocolInfo.Version` (now 5) in the `auth` payload, and the s
 - The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
 - Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
 
-Version 4 added `color` and `elo` to `game_over`. Version 5 added this check.
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`.
