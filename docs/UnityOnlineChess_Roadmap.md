@@ -59,6 +59,8 @@ UnityOnlineChess/
 ├─ tests/
 │  ├─ Chess.Core.Tests/
 │  └─ Chess.Server.Tests/
+├─ tools/
+│  └─ Chess.Bots/        (bots for the stress test)
 ├─ client/               (Unity project)
 │  └─ Assets/Plugins/    (receives Chess.Core.dll and Chess.Protocol.dll, post-build copy)
 ├─ docker/
@@ -260,6 +262,19 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - Cleanup of expired login requests and sessions (background job).
 
 **DoD:** 50+ simultaneous bot matches run without errors or leaks, and malformed messages never crash the server.
+
+**Stress test** (`tools/Chess.Bots`, server and bots on the same PC, debug build, 10 minutes each, both passed)
+
+| | 50+ matches at once | 200+ matches at once |
+|---|---|---|
+| Matches saved | 564 | 2046 |
+| 99% of moves confirmed within | 16 ms | 26 ms |
+| Slowest move | 63 ms | 144 ms |
+| 99% of the waits for the shared lock | 4.6 ms | 10.5 ms |
+| Longest wait for the shared lock | 66 ms | 124 ms |
+
+- One lock for all matches is enough at this size.
+- An earlier 200-match run had one move of 236,256 that took 1.3 s. The lock was not the cause (its longest wait was 0.2 s), and it did not happen again. The bots now print details about every move over 200 ms.
 
 ### Phase 10: Deployment and distribution
 **Goal:** friends can play.

@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using System.Net.WebSockets;
 using Chess.Core;
 using Chess.Protocol;
@@ -57,7 +58,7 @@ public sealed class Matchmaker
     /// <summary>How long both players can be offline at once before the game is a draw.</summary>
     public static readonly TimeSpan BothOfflineLimit = TimeSpan.FromSeconds(30);
 
-    private readonly object _lock = new();
+    private readonly TimedLock _lock;
 
     // Both players of each match, by account.
     private readonly Dictionary<int, MatchRoom> _rooms = new();
@@ -79,8 +80,9 @@ public sealed class Matchmaker
 
     public Matchmaker(
         MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, MatchRecorder recorder,
-        OpenMatchStore openMatches, TimeProvider time, ILogger<Matchmaker> logger)
+        OpenMatchStore openMatches, TimeProvider time, IMeterFactory meters, ILogger<Matchmaker> logger)
     {
+        _lock = new TimedLock(meters);
         _recorder = recorder;
         _openMatches = openMatches;
         _time = time;
@@ -117,7 +119,7 @@ public sealed class Matchmaker
     {
         get
         {
-            lock (_lock)
+            using (_lock.Enter())
             {
                 return _rooms.Count / 2;
             }
@@ -130,7 +132,7 @@ public sealed class Matchmaker
     /// </summary>
     public JoinOutcome Join(ClientConnection connection, string? requestId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (connection.User is { } user && _rooms.TryGetValue(user.UserId, out MatchRoom? room) && !EndIfDue(room))
             {
@@ -154,7 +156,7 @@ public sealed class Matchmaker
     /// </summary>
     public void LeaveQueue(ClientConnection connection, string? requestId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             _queue.Remove(connection);
             SendQueueStatus(connection, requestId, false);
@@ -170,7 +172,7 @@ public sealed class Matchmaker
     /// </summary>
     public bool Move(ClientConnection connection, string? requestId, MovePayload move)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (!TryGetPlayer(connection, move.MatchId, out MatchRoom? room, out Seat? seat))
             {
@@ -229,7 +231,7 @@ public sealed class Matchmaker
     /// </summary>
     public bool SendState(ClientConnection connection, string? requestId, string matchId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (!TryGetPlayer(connection, matchId, out MatchRoom? room, out Seat? seat) || EndIfDue(room))
             {
@@ -249,7 +251,7 @@ public sealed class Matchmaker
     /// <param name="type">One of those four message types.</param>
     public ActionOutcome Act(ClientConnection connection, string? requestId, string type, string matchId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (!TryGetPlayer(connection, matchId, out MatchRoom? room, out Seat? seat) || EndIfDue(room))
             {
@@ -304,7 +306,7 @@ public sealed class Matchmaker
     /// </summary>
     public void ClaimSeat(ClientConnection connection)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (_stopping || connection.IsClosing || connection.User is not { } user
                 || !_rooms.TryGetValue(user.UserId, out MatchRoom? room))
@@ -342,7 +344,7 @@ public sealed class Matchmaker
     /// <param name="replacing">True if this login closed an older connection of the account.</param>
     public void Resume(ClientConnection connection, bool replacing = false)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (_stopping || connection.User is not { } user)
             {
@@ -422,7 +424,7 @@ public sealed class Matchmaker
     /// </summary>
     public void BeginShutdown()
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             _stopping = true;
         }
@@ -436,7 +438,7 @@ public sealed class Matchmaker
     /// </summary>
     public void ConnectionEnded(ClientConnection connection)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             _queue.Remove(connection);
 
@@ -768,7 +770,7 @@ public sealed class Matchmaker
     {
         try
         {
-            lock (_lock)
+            using (_lock.Enter())
             {
                 // The timer can fire just after the match ended, or after something restarted it.
                 if (_stopping || room.Ended)

@@ -23,6 +23,11 @@
     <Compile Include="..\..\client\Assets\Scripts\Net\Core\*.cs" LinkBase="ClientNet" />
   </ItemGroup>
 
+  <!-- The stress test, as source because the bots compile the same client code. -->
+  <ItemGroup>
+    <Compile Include="..\..\tools\Chess.Bots\*.cs" Exclude="..\..\tools\Chess.Bots\Program.cs" LinkBase="Bots" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\src\Chess.Server\Chess.Server.csproj" />
   </ItemGroup>

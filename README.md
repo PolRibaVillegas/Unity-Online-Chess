@@ -43,6 +43,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 ├─ tests/
 │  ├─ Chess.Core.Tests/
 │  └─ Chess.Server.Tests/
+├─ tools/
+│  └─ Chess.Bots/        Bots that play many matches at once, to stress-test the server
 ├─ client/               Unity project
 │  └─ Assets/
 │     ├─ Plugins/        Receives Chess.Core.dll and Chess.Protocol.dll (generated, not committed)
@@ -144,7 +146,19 @@ dotnet test
 dotnet test --filter "FullyQualifiedName!~PerftTests"
 ```
 
-`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages), the connection tests, which start the server on a free local port, and tests of the client networking code in `client/Assets/Scripts/Net/Core/`, which does not use Unity APIs. The message format is described in [`docs/protocol.md`](docs/protocol.md).
+`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages), the connection tests, which start the server on a free local port, and tests of the client networking code in `client/Assets/Scripts/Net/Core/`, which does not use Unity APIs. It also runs a few bot matches for some seconds. The message format is described in [`docs/protocol.md`](docs/protocol.md).
+
+### Stress test
+
+```powershell
+dotnet run --project tools/Chess.Bots -- --matches 50 --minutes 10
+```
+
+Bots play random moves in many matches at once. They sometimes resign, offer a draw, or leave and come back. The program starts a server of its own on a free port, with a temporary database that it deletes at the end, so it does not touch your accounts. Close Unity and other heavy programs first, because it also measures speed.
+
+It prints a line now and then, and `PASS` or `FAIL` with the reasons at the end. It passes if the server logged no errors, no bot got an unexpected message, every match was saved once with the right Elo, nothing was left behind (matches, connections, queued players, open matches), memory stopped growing (only judged in runs of 10 minutes or more), 99% of the moves were confirmed within 100 ms and none took over a second. About 15 ms of each move is the bots' own waiting between checks for new messages.
+
+The server reports how long the lock that all matches share is waited for and held, as the .NET metrics `chess.matchmaker.lock.wait` and `chess.matchmaker.lock.hold` of the meter `Chess.Server`.
 
 ## Chess.Core
 
