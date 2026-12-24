@@ -91,10 +91,10 @@ A match belongs to the two accounts, not to their connections.
 
 A match does not survive a stop of the server, planned or not. It is abandoned: it has no result and no Elo changes.
 
-- After the restart, each player of an abandoned match gets `match_abandoned`, with no `id`, once, right after the `auth_ok` of their next login. There is no time limit, so it can be days later. If the connection breaks just as the message is sent, it is lost and not sent again, and the client only gets `no_match`.
+- After the restart, each player of an abandoned match gets `match_abandoned`, with no `id`, once, right after the `auth_ok` of their next login. It can be days later: the server forgets the match 30 days after its start. If the connection breaks just as the message is sent, it is lost and not sent again, and the client only gets `no_match`.
 - A client that sends `request_state` for the match right after `auth_ok` gets `match_abandoned` first, then the `no_match` error.
 - The player is free: they can send `queue_join` at once.
-- The server adds a row to the `OpenMatches` table when a match starts, and removes it in the transaction that saves the result. Rows that are there when the server starts are the abandoned matches, and each is removed once both players have been told.
+- The server adds a row to the `OpenMatches` table when a match starts, and removes it in the transaction that saves the result. Rows that are there when the server starts are the abandoned matches, and each is removed once both players have been told, or 30 days after the match started.
 - If the row cannot be added, the match is played as usual, but a restart could not explain its end: the client only gets `no_match`. If the server cannot save that a player was told, they are told again after another restart.
 - If a finished match could not be saved, its row is removed when the next match starts. If the server restarts before that, its players also get `match_abandoned`. No Elo changed in that case either, and a client ignores the message if that result was the last one it showed.
 
@@ -278,7 +278,7 @@ The flow:
 2. It sends the code. An existing player gets a session.
 3. A new player gets `username_required`, and sends the same code again with a `username`. If that name is invalid or taken, the code stays usable until it expires.
 
-Only the newest code of an email works. It lasts 4 minutes, can be used once, and stops working after the fifth wrong guess. A session lasts 30 days from login. Restarting the server cancels pending codes (they then count as wrong) but keeps sessions.
+Only the newest code of an email works. It lasts 4 minutes, can be used once, and stops working after the fifth wrong guess. A session lasts 30 days from login. Restarting the server cancels pending codes (they then count as wrong) but keeps sessions. Codes and sessions are deleted from the database one day after they expire, and sessions that were logged out at the next hourly cleanup.
 
 A failure has a body such as `{ "error": "invalid_code", "attemptsLeft": 3 }`:
 

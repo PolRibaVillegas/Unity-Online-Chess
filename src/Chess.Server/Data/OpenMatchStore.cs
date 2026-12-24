@@ -62,7 +62,7 @@ public sealed class OpenMatchStore
         try
         {
             using IServiceScope scope = _scopes.CreateScope();
-            ChessDbContext db = Context(scope);
+            ChessDbContext db = Context(scope.ServiceProvider);
             if (leftovers.Length > 0)
             {
                 db.OpenMatches.RemoveRange(db.OpenMatches.Where(match => leftovers.Contains(match.Id)));
@@ -108,7 +108,7 @@ public sealed class OpenMatchStore
         try
         {
             await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
-            IQueryable<OpenMatch> matches = Context(scope).OpenMatches.Where(m => told.MatchIds.Contains(m.Id));
+            IQueryable<OpenMatch> matches = Context(scope.ServiceProvider).OpenMatches.Where(m => told.MatchIds.Contains(m.Id));
             await matches.ExecuteUpdateAsync(set => set
                 .SetProperty(m => m.WhiteTold, m => m.WhiteTold || m.WhiteId == told.UserId)
                 .SetProperty(m => m.BlackTold, m => m.BlackTold || m.BlackId == told.UserId));
@@ -117,14 +117,46 @@ public sealed class OpenMatchStore
         catch (Exception exception)
         {
             _logger.LogError(exception,
-                "Could not save that user {UserId} knows about their cut-off match. A restart may tell them again.",
-                told.UserId);
+                "Match {MatchId}: could not save that user {UserId} knows it was cut off. A restart may tell them again.",
+                string.Join(", ", told.MatchIds), told.UserId);
         }
     }
 
-    private static ChessDbContext Context(IServiceScope scope)
+    /// <summary>
+    /// Forgets the cut-off matches that started before this time, also for players who were not told.
+    /// Only matches of an earlier run of the server are looked at, so none that is being played.
+    /// Returns how many rows were deleted.
+    /// </summary>
+    public async Task<int> RemoveAbandonedAsync(DateTimeOffset startedBefore, CancellationToken cancellationToken)
     {
-        var db = scope.ServiceProvider.GetRequiredService<ChessDbContext>();
+        string[] ids = _abandoned.Values
+            .SelectMany(matches => matches)
+            .Where(match => match.StartedAt < startedBefore)
+            .Select(match => match.Id)
+            .Distinct()
+            .ToArray();
+        if (ids.Length == 0) return 0;
+
+        await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
+        int deleted = await Context(scope.ServiceProvider).OpenMatches
+            .Where(match => ids.Contains(match.Id))
+            .ExecuteDeleteAsync(cancellationToken);
+
+        // The lists are never changed, only replaced: a login may be reading one.
+        foreach (var (userId, matches) in _abandoned)
+        {
+            List<OpenMatch> kept = matches.Where(match => match.StartedAt >= startedBefore).ToList();
+            if (kept.Count == 0) _abandoned.TryRemove(new(userId, matches));
+            else if (kept.Count < matches.Count) _abandoned.TryUpdate(userId, kept, matches);
+        }
+
+        return deleted;
+    }
+
+    /// <summary>A context whose writes wait at most <see cref="SaveTimeout"/> for the database file.</summary>
+    internal static ChessDbContext Context(IServiceProvider services)
+    {
+        var db = services.GetRequiredService<ChessDbContext>();
 
         // On the connection, because EF's own command timeout does not cover the start of a transaction.
         ((SqliteConnection)db.Database.GetDbConnection()).DefaultTimeout = (int)SaveTimeout.TotalSeconds;

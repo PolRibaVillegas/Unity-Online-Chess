@@ -131,7 +131,7 @@ public class ConnectionLimitTests
         await server.NextDisconnectAsync();
 
         IReadOnlyList<string> warnings = logs.At(LogLevel.Warning);
-        Assert.Equal(ClientConnection.LoggedRejections, warnings.Count(text => text.StartsWith("Rejected a message")));
+        Assert.Equal(ClientConnection.LoggedRejections, warnings.Count(text => text.Contains(": rejected a message")));
         Assert.Contains(warnings, text => text.Contains("had 20 rejected messages in total"));
     }
 

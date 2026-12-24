@@ -109,8 +109,8 @@ public sealed class SocketAuthenticator
             MessageTypes.AuthOk, requestId,
             new AuthOkPayload { Username = user.Username, Elo = user.Elo }));
         _logger.LogInformation(
-            "Client {ConnectionId} authenticated as user {UserId} ({Username}).",
-            connection.Id, user.UserId, user.Username);
+            "Client {Client} authenticated as user {UserId} ({Username}).",
+            connection.LogName, user.UserId, user.Username);
 
         // Once per player, right after "auth_ok". A dropped send is tried again after the next login.
         OpenMatchStore.Told? told = null;
@@ -119,6 +119,8 @@ public sealed class SocketAuthenticator
                 MessageTypes.MatchAbandoned, null, new MatchAbandonedPayload { MatchId = abandoned })))
         {
             told = _openMatches.MarkTold(user.UserId);
+            _logger.LogInformation(
+                "Match {MatchId}: user {UserId} is told that it was cut off.", abandoned, user.UserId);
         }
 
         // A match in progress follows "auth_ok", before the reply to any later message.

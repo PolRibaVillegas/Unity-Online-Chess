@@ -19,6 +19,7 @@ public sealed class ClientConnection
     private readonly Channel<string> _outbound;
     private readonly MessageAllowance _allowance;
     private int _rejectedMessages;
+    private volatile string? _matchId;
 
     // Cancelled when the client has been silent too long, or has not finished a close in time.
     private readonly CancellationTokenSource _deadline = new();
@@ -46,6 +47,22 @@ public sealed class ClientConnection
 
     /// <summary>Identifies the connection in logs.</summary>
     public string Id { get; }
+
+    /// <summary>
+    /// The match this connection plays, or was playing when it ended, for the logs. Null outside a match.
+    /// Only the matchmaker sets it.
+    /// </summary>
+    public string? MatchId
+    {
+        get => _matchId;
+        set => _matchId = value;
+    }
+
+    /// <summary>
+    /// The connection in a log line, such as "3", or "3 (match ...)" during a match, so that a search
+    /// for the match id also finds what happened to its players' connections.
+    /// </summary>
+    public string LogName => MatchId is { } matchId ? $"{Id} (match {matchId})" : Id;
 
     /// <summary>
     /// The most pieces one message may arrive in. Only complete messages are counted against the
@@ -192,7 +209,7 @@ public sealed class ClientConnection
         catch (Exception exception)
         {
             // A failing handler must not stop the close.
-            _logger.LogError(exception, "A handler of Closing failed.");
+            _logger.LogError(exception, "Client {Client}: a handler of Closing failed.", LogName);
         }
     }
 
@@ -343,7 +360,7 @@ public sealed class ClientConnection
             }
             else
             {
-                _logger.LogDebug(exception, "Receiving failed.");
+                _logger.LogDebug(exception, "Client {Client}: receiving failed.", LogName);
                 SetReason(brokeRules ? DisconnectReason.ProtocolViolation : DisconnectReason.ConnectionLost);
             }
 
@@ -387,7 +404,7 @@ public sealed class ClientConnection
         catch (Exception exception) when (exception is OperationCanceledException or WebSocketException
             or IOException or ObjectDisposedException)
         {
-            _logger.LogDebug(exception, "Sending failed.");
+            _logger.LogDebug(exception, "Client {Client}: sending failed.", LogName);
             SetReason(DisconnectReason.ConnectionLost);
             _socket.Abort();
         }

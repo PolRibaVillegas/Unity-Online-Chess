@@ -33,7 +33,7 @@ public sealed class MessageDispatcher
         catch (Exception exception)
             when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            _logger.LogError(exception, "Client {ConnectionId}: handling a message failed.", connection.Id);
+            _logger.LogError(exception, "Client {Client}: handling a message failed.", connection.LogName);
             connection.Close(DisconnectReason.ServerError,
                 WebSocketCloseStatus.InternalServerError, "The server could not handle a message.");
         }
@@ -47,7 +47,7 @@ public sealed class MessageDispatcher
             return;
         }
 
-        _logger.LogDebug("Received {MessageType}.", envelope.Type);
+        _logger.LogDebug("Client {Client}: received {MessageType}.", connection.LogName, envelope.Type);
 
         // The only two types that need no authentication.
         if (envelope.Type == MessageTypes.Ping)
@@ -164,7 +164,8 @@ public sealed class MessageDispatcher
 
     private void SendError(ClientConnection connection, string? id, string code, string message)
     {
-        _logger.Log(connection.CountRejection(LogLevel.Warning), "Rejected a message: {ErrorCode}.", code);
+        _logger.Log(connection.CountRejection(LogLevel.Warning),
+            "Client {Client}: rejected a message: {ErrorCode}.", connection.LogName, code);
         connection.Send(ProtocolCodec.Encode(
             MessageTypes.Error, id, new ErrorPayload { Code = code, Message = message }));
     }

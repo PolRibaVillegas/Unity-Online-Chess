@@ -321,6 +321,7 @@ public sealed class Matchmaker
             bool handover = seat.Connection != null;
             seat.Connection = connection;
             seat.Ready = false;
+            connection.MatchId = room.Match.Id;
             _logger.LogInformation(
                 handover
                     ? "Match {MatchId}: a newer connection of user {UserId} takes over the seat."
@@ -399,6 +400,7 @@ public sealed class Matchmaker
         {
             seat.Connection = connection;
             seat.Ready = false;
+            connection.MatchId = room.Match.Id;
             _logger.LogInformation(
                 "Match {MatchId}: user {UserId} is back.", room.Match.Id, user.UserId);
         }
@@ -727,7 +729,7 @@ public sealed class Matchmaker
         catch (Exception exception)
         {
             // A failing handler must not stop the players from being told.
-            _logger.LogError(exception, "A handler of ResultDecided failed.");
+            _logger.LogError(exception, "Match {MatchId}: a handler of ResultDecided failed.", over.MatchId);
         }
     }
 
@@ -820,7 +822,7 @@ public sealed class Matchmaker
             {
                 // Both have left the queue, so neither may stay connected and believe they are searching.
                 // The clients connect again on their own. No match may be left behind either.
-                _logger.LogError(exception, "Two players could not be paired.");
+                _logger.LogError(exception, "Match {MatchId}: its two players could not be paired.", id);
                 if (room is { Ended: false }) End(room);
                 _openMatches.Forget(id);
 
@@ -853,6 +855,8 @@ public sealed class Matchmaker
         // Last, so that a failure above leaves nothing behind in memory. The caller forgets the open match.
         _rooms[room.White.UserId] = room;
         _rooms[room.Black.UserId] = room;
+        white.MatchId = id;
+        black.MatchId = id;
         _logger.LogInformation(
             "Match {MatchId} started: {White} (white) against {Black} (black). Matches: {Count}",
             room.Match.Id, room.White.Username, room.Black.Username, _rooms.Count / 2);
@@ -866,6 +870,12 @@ public sealed class Matchmaker
         room.Timer?.Dispose();
         _rooms.Remove(room.White.UserId);
         _rooms.Remove(room.Black.UserId);
+        foreach (Seat seat in room.Seats)
+        {
+            // A connection that is ending keeps it, so its last log lines still name the match.
+            if (!_stopping && seat.Connection is { IsClosing: false } connection) connection.MatchId = null;
+        }
+
         _logger.LogInformation("Match {MatchId} ended. Matches: {Count}", room.Match.Id, _rooms.Count / 2);
     }
 

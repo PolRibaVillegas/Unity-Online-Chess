@@ -84,11 +84,13 @@ dotnet build
 dotnet run --project src/Chess.Server
 ```
 
-It listens on `http://localhost:5260`, with the WebSocket endpoint at `/ws`. Stop it with Ctrl+C. To see every received message in the log, add `-- --Logging:LogLevel:Chess.Server=Debug`.
+It listens on `http://localhost:5260`, with the WebSocket endpoint at `/ws`. Stop it with Ctrl+C. To see every received message in the log, add `-- --Logging:LogLevel:Chess.Server=Debug`. Every line about a match has its id, also the ones about its players' connections, so searching the log for the id shows the whole match.
 
 ### Database
 
 The server keeps its data in SQLite, by default in `src/Chess.Server/App_Data/chess.db`, which Git ignores. The `Database:Path` setting changes the location; a relative path starts at the server's content root, which is the project folder under `dotnet run`. The server logs the full path when it starts, and creates or updates the schema by applying the EF Core migrations.
+
+When it starts, and then every hour, the server deletes old login codes, sessions that no longer work, and cut-off matches older than 30 days.
 
 To reset the database, stop the server and delete the `App_Data` folder.
 

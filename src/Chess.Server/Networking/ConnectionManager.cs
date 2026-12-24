@@ -111,12 +111,13 @@ public sealed class ConnectionManager
             if (connection.RejectedMessages > 0)
             {
                 _logger.LogWarning(
-                    "Client {ConnectionId} had {Count} rejected messages in total.", id, connection.RejectedMessages);
+                    "Client {Client} had {Count} rejected messages in total.",
+                    connection.LogName, connection.RejectedMessages);
             }
 
             _logger.LogInformation(
-                "Client {ConnectionId} disconnected: {Reason}. Open connections: {Count}",
-                id, reason, Count);
+                "Client {Client} disconnected: {Reason}. Open connections: {Count}",
+                connection.LogName, reason, Count);
             Disconnected?.Invoke(id, reason);
         }
     }

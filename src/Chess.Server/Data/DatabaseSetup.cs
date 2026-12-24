@@ -22,6 +22,9 @@ public static class DatabaseSetup
         // requests. The dotnet-ef tool builds the app without starting it, so it does not run then.
         services.AddHostedService<DatabaseInitializer>();
 
+        // After it, because hosted services start in this order and the cleanup needs the tables.
+        services.AddHostedService<DatabaseCleanup>();
+
         return services;
     }
 
