@@ -210,7 +210,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - The client can be pointed at another machine with `client.exe -server host[:port]`, for testing (Phase 10 replaces it with a configuration file).
 
 **Known limitations after Phase 7**
-- Matches and missed results live only in the server's memory. A server restart drops matches with no result (clients see "The match is no longer available") and loses the missed results (Phase 9).
+- Matches and missed results live only in the server's memory. A server restart drops matches with no result (clients see "The match is no longer available") and loses the missed results (Phase 9). Phase 9 tells the players that the server restarted; missed results are still lost.
 - The server keeps one missed result per account; a newer one replaces the older.
 - A pulled cable is noticed after up to 15 seconds, by both the server and the client, so the 60 seconds start late and the player who stays waits longer.
 - During a match the client retries every 2 seconds for as long as the match lasts on its side, also if the server is down for a long time.
@@ -243,7 +243,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - Protocol version 4: `game_over` has `color` and `elo`.
 
 **Known limitations after Phase 8**
-- A match is saved while all matches share one lock. That normally takes a few milliseconds. If another program holds the database's write lock, each save gives up after about 2 seconds and the match stays unrated. Meanwhile every other match waits, and that wait counts against the clock of the player to move (and against a disconnect timer).
+- A match is saved while all matches share one lock. That normally takes a few milliseconds. If another program holds the database's write lock, each save gives up after about 2 seconds and the match stays unrated. Meanwhile every other match waits, and that wait counts against the clock of the player to move (and against a disconnect timer). Since Phase 9 the start of a match writes to the database too, with the same wait.
 - A match that could not be saved is not tried again.
 - Saved matches cannot be seen in the game yet (Phase 11).
 - The other limitations after Phase 7 still apply.
@@ -287,7 +287,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 **Client → Server:** `auth`, `ping`, `queue_join`, `queue_leave`, `move`, `resign`, `draw_offer`, `draw_accept`, `draw_decline`, `request_state`
 
-**Server → Client:** `auth_ok`, `auth_failed`, `pong`, `queue_status`, `match_found`, `match_state`, `move_applied`, `move_rejected`, `clock_sync`, `draw_offered`, `draw_declined`, `opponent_disconnected`, `opponent_reconnected`, `game_over`, `error`
+**Server → Client:** `auth_ok`, `auth_failed`, `pong`, `queue_status`, `match_found`, `match_abandoned`, `match_state`, `move_applied`, `move_rejected`, `clock_sync`, `draw_offered`, `draw_declined`, `opponent_disconnected`, `opponent_reconnected`, `game_over`, `error`
 
 Every message is versioned through a protocol version number sent on connect. Full payload definitions will be written in `Chess.Protocol` in Phase 3 and documented in `docs/`.
 
@@ -299,6 +299,7 @@ Every message is versioned through a protocol version number sent on connect. Fu
 - **LoginRequests:** Id, Email, CodeHash, CreatedAt, ExpiresAt, Attempts, Consumed
 - **Sessions:** Id, UserId, TokenHash, CreatedAt, ExpiresAt, Revoked
 - **Matches:** see Phase 8
+- **OpenMatches:** Id, WhiteId, BlackId, StartedAt, WhiteTold, BlackTold (Phase 9)
 
 ---
 

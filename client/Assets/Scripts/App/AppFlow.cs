@@ -206,6 +206,9 @@ namespace ChessClient.App
         {
             _matchNotice = MatchmakingTexts.MatchEnded(cause);
 
+            // News of an older match must not close the result of the last game. The main screen shows it later.
+            if (Online.Phase == OnlineGamePhase.Over) return;
+
             // No result: there is nothing left to show.
             Online.Clear();
 

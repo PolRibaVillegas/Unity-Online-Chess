@@ -67,6 +67,8 @@ namespace ChessClient.Net
             {
                 case MatchEndCause.ConnectionLost: return "Connection lost during the match.";
                 case MatchEndCause.NoLongerAvailable: return "The match is no longer available.";
+                case MatchEndCause.ServerRestarted:
+                    return "The server restarted, so your match was cancelled. Your Elo has not changed.";
                 default: return "The match ended.";
             }
         }

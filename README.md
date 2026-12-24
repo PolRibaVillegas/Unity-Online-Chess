@@ -124,7 +124,7 @@ The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\Defaul
 
 To play an online match, log in as two different users (for example, one in the editor and one in a build) and press **Find match** on both. The server decides every move, the clocks and the result. For quick tests, the server can start matches from a chosen position or with less time: see [`docs/protocol.md`](docs/protocol.md).
 
-If a connection is lost during a match, the game keeps the board and reconnects by itself: the player has 60 seconds to return, and a restarted game goes straight back into its match. The rules are in [`docs/protocol.md`](docs/protocol.md), "Disconnection".
+If a connection is lost during a match, the game keeps the board and reconnects by itself: the player has 60 seconds to return, and a restarted game goes straight back into its match. If the server itself restarts, the match is cancelled with no Elo change, and both players are told when they next connect. The rules are in [`docs/protocol.md`](docs/protocol.md), "Disconnection" and "Server restart".
 
 To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
 

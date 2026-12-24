@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Auth;
+using Chess.Server.Data;
 using Chess.Server.Matchmaking;
 
 namespace Chess.Server.Networking;
@@ -13,6 +14,7 @@ public sealed class SocketAuthenticator
     private readonly AuthGate _gate;
     private readonly AccountConnections _accounts;
     private readonly Matchmaker _matchmaker;
+    private readonly OpenMatchStore _openMatches;
     private readonly ILogger<SocketAuthenticator> _logger;
 
     public SocketAuthenticator(
@@ -20,12 +22,14 @@ public sealed class SocketAuthenticator
         AuthGate gate,
         AccountConnections accounts,
         Matchmaker matchmaker,
+        OpenMatchStore openMatches,
         ILogger<SocketAuthenticator> logger)
     {
         _scopes = scopes;
         _gate = gate;
         _accounts = accounts;
         _matchmaker = matchmaker;
+        _openMatches = openMatches;
         _logger = logger;
     }
 
@@ -53,9 +57,12 @@ public sealed class SocketAuthenticator
         try
         {
             // Inside the gate, so a logout cannot slip between the check and the registration.
-            await _gate.RunAsync(
+            OpenMatchStore.Told? told = await _gate.RunAsync(
                 () => CheckAndRegisterAsync(connection, requestId, auth.Token, cancellationToken),
                 cancellationToken);
+
+            // Outside the gate, so that a locked database does not hold up the other logins.
+            if (told != null) await _openMatches.SaveToldAsync(told);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -66,7 +73,8 @@ public sealed class SocketAuthenticator
         }
     }
 
-    private async Task<bool> CheckAndRegisterAsync(
+    // Returns the cut-off matches the player was told about, still to be saved, or null.
+    private async Task<OpenMatchStore.Told?> CheckAndRegisterAsync(
         ClientConnection connection, string? requestId, string token, CancellationToken cancellationToken)
     {
         // A scope of its own: a database context must not live as long as a connection.
@@ -81,7 +89,7 @@ public sealed class SocketAuthenticator
                 new AuthFailedPayload { Reason = AuthFailureReasons.InvalidToken }));
             connection.Close(DisconnectReason.AuthenticationFailed,
                 (WebSocketCloseStatus)SocketCloseCodes.AuthFailed, "The login is no longer valid.");
-            return false;
+            return null;
         }
 
         // A match of this account passes to this connection before the earlier one is closed,
@@ -93,7 +101,7 @@ public sealed class SocketAuthenticator
                 _matchmaker.ClaimSeat(connection);
             }))
         {
-            return false;
+            return null;
         }
 
         // Still inside the gate, so this is queued before anything can close the connection.
@@ -104,8 +112,17 @@ public sealed class SocketAuthenticator
             "Client {ConnectionId} authenticated as user {UserId} ({Username}).",
             connection.Id, user.UserId, user.Username);
 
+        // Once per player, right after "auth_ok". A dropped send is tried again after the next login.
+        OpenMatchStore.Told? told = null;
+        if (_openMatches.FindAbandoned(user.UserId) is { } abandoned
+            && connection.Send(ProtocolCodec.Encode(
+                MessageTypes.MatchAbandoned, null, new MatchAbandonedPayload { MatchId = abandoned })))
+        {
+            told = _openMatches.MarkTold(user.UserId);
+        }
+
         // A match in progress follows "auth_ok", before the reply to any later message.
         _matchmaker.Resume(connection, replacing);
-        return true;
+        return told;
     }
 }

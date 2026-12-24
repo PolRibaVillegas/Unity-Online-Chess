@@ -21,6 +21,7 @@ namespace Chess.Protocol
         public const string Pong = "pong";
         public const string QueueStatus = "queue_status";
         public const string MatchFound = "match_found";
+        public const string MatchAbandoned = "match_abandoned";
         public const string MatchState = "match_state";
         public const string MoveApplied = "move_applied";
         public const string MoveRejected = "move_rejected";

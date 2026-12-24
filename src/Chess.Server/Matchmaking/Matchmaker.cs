@@ -3,6 +3,7 @@ using Chess.Core;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Auth;
+using Chess.Server.Data;
 using Chess.Server.Networking;
 using Chess.Server.Rating;
 
@@ -71,15 +72,17 @@ public sealed class Matchmaker
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
     private readonly MatchRecorder _recorder;
+    private readonly OpenMatchStore _openMatches;
     private readonly TimeProvider _time;
     private readonly ILogger<Matchmaker> _logger;
     private bool _stopping;
 
     public Matchmaker(
         MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, MatchRecorder recorder,
-        TimeProvider time, ILogger<Matchmaker> logger)
+        OpenMatchStore openMatches, TimeProvider time, ILogger<Matchmaker> logger)
     {
         _recorder = recorder;
+        _openMatches = openMatches;
         _time = time;
         _queue = queue;
         _random = random;
@@ -412,7 +415,8 @@ public sealed class Matchmaker
     /// <summary>
     /// Called when the server starts to stop, before the connections are closed. From then on a
     /// connection that ends drops its match without telling the opponent, because the opponent's
-    /// connection is closing too and its client must see the lost connection.
+    /// connection is closing too and its client must see the lost connection. The match stays among the
+    /// open ones in the database, so both players are told after the next start.
     /// </summary>
     public void BeginShutdown()
     {
@@ -804,10 +808,11 @@ public sealed class Matchmaker
         // Each join adds one player, so one pair at most, but a loop costs nothing and cannot miss one.
         while (_queue.TryTakePair(out ClientConnection? first, out ClientConnection? second))
         {
+            string id = Guid.NewGuid().ToString("N");
             MatchRoom? room = null;
             try
             {
-                room = StartMatch(first!, second!);
+                room = StartMatch(id, first!, second!);
                 Introduce(room, room.White, resumed: false);
                 Introduce(room, room.Black, resumed: false);
             }
@@ -817,6 +822,8 @@ public sealed class Matchmaker
                 // The clients connect again on their own. No match may be left behind either.
                 _logger.LogError(exception, "Two players could not be paired.");
                 if (room is { Ended: false }) End(room);
+                _openMatches.Forget(id);
+
                 foreach (ClientConnection player in new[] { first!, second! })
                 {
                     player.Close(DisconnectReason.ServerError,
@@ -827,20 +834,23 @@ public sealed class Matchmaker
     }
 
     // Called with the lock held. Creates the match and starts its clock. Nobody has been told yet.
-    private MatchRoom StartMatch(ClientConnection first, ClientConnection second)
+    private MatchRoom StartMatch(string id, ClientConnection first, ClientConnection second)
     {
         bool firstIsWhite = _random.FirstPlayerIsWhite();
         ClientConnection white = firstIsWhite ? first : second;
         ClientConnection black = firstIsWhite ? second : first;
+
+        // Before the clock starts, because it waits for the database.
+        _openMatches.Open(id, white.User!.UserId, black.User!.UserId, _time.GetUtcNow());
         var room = new MatchRoom(
-            new Match(Guid.NewGuid().ToString("N"), _settings.StartFen, _time, _settings.InitialSeconds),
+            new Match(id, _settings.StartFen, _time, _settings.InitialSeconds),
             new Seat(PlayerColor.White, white.User!, white),
             new Seat(PlayerColor.Black, black.User!, black));
         room.Timer = _time.CreateTimer(
             _ => OnTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         Schedule(room);
 
-        // Last, so that a failure above leaves nothing behind.
+        // Last, so that a failure above leaves nothing behind in memory. The caller forgets the open match.
         _rooms[room.White.UserId] = room;
         _rooms[room.Black.UserId] = room;
         _logger.LogInformation(

@@ -54,6 +54,16 @@ namespace Chess.Protocol.Messages
     }
 
     /// <summary>
+    /// Payload of "match_abandoned": the server stopped during the match, which is gone without a result and
+    /// without a change of Elo. The server sends it on its own, once, right after the player's next login.
+    /// </summary>
+    public sealed class MatchAbandonedPayload
+    {
+        [JsonProperty("matchId", Required = Required.Always)]
+        public string MatchId { get; set; }
+    }
+
+    /// <summary>
     /// Payload of "opponent_disconnected": the opponent's connection ended. If they do not return
     /// within <see cref="MsLeft"/>, the player who stayed wins. The server sends it on its own.
     /// </summary>

@@ -14,7 +14,7 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210131622_AddMatches";
+    public override string LastMigrationId => "20261221212415_AddOpenMatches";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -111,6 +111,36 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Matches");
             });
 
+        modelBuilder.Entity("Chess.Server.Data.OpenMatch", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(32)
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("BlackId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("BlackTold")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long>("StartedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<int>("WhiteId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("WhiteTold")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("Id");
+
+                b.HasIndex("BlackId");
+
+                b.HasIndex("WhiteId");
+
+                b.ToTable("OpenMatches");
+            });
+
         modelBuilder.Entity("Chess.Server.Data.Session", b =>
             {
                 b.Property<int>("Id")
@@ -193,6 +223,21 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("WhiteId")
                     .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Chess.Server.Data.OpenMatch", b =>
+            {
+                b.HasOne("Chess.Server.Data.User", null)
+                    .WithMany()
+                    .HasForeignKey("BlackId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Chess.Server.Data.User", null)
+                    .WithMany()
+                    .HasForeignKey("WhiteId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

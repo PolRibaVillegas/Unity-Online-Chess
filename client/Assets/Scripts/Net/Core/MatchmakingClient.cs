@@ -33,7 +33,10 @@ namespace ChessClient.Net
         ConnectionLost,
 
         /// <summary>After reconnecting, the server no longer had the match and sent no result for it.</summary>
-        NoLongerAvailable
+        NoLongerAvailable,
+
+        /// <summary>The server stopped during the match, which is gone without a result.</summary>
+        ServerRestarted
     }
 
     /// <summary>What "match_found" told this player about the match.</summary>
@@ -121,6 +124,7 @@ namespace ChessClient.Net
             // The router outlives this object, so Dispose removes these.
             _subscriptions.Add(router.On<QueueStatusPayload>(MessageTypes.QueueStatus, OnQueueStatus));
             _subscriptions.Add(router.On<MatchFoundPayload>(MessageTypes.MatchFound, OnMatchFound));
+            _subscriptions.Add(router.On<MatchAbandonedPayload>(MessageTypes.MatchAbandoned, OnMatchAbandoned));
             _subscriptions.Add(router.On<GameOverPayload>(MessageTypes.GameOver, OnGameOver));
             _subscriptions.Add(router.On<ErrorPayload>(MessageTypes.Error, OnError));
         }
@@ -164,6 +168,8 @@ namespace ChessClient.Net
         /// <summary>
         /// Raised when a match ends without a result. <see cref="State"/> is already
         /// <see cref="MatchmakingState.Idle"/>. A "game_over" does not raise it.
+        /// With <see cref="MatchEndCause.ServerRestarted"/> it can also be a match this client was not
+        /// following, for example because the game was restarted too.
         /// </summary>
         public event Action<MatchEndCause> MatchEnded;
 
@@ -342,6 +348,23 @@ namespace ChessClient.Net
             State = MatchmakingState.InMatch;
             Changed?.Invoke();
             MatchFound?.Invoke(CurrentMatch);
+        }
+
+        // The server restarted during the match. This arrives after logging in, before the reply that
+        // would end the match as "no longer available".
+        private void OnMatchAbandoned(MatchAbandonedPayload abandoned, MessageEnvelope envelope)
+        {
+            // Its result was shown here, but the server could not save it.
+            if (abandoned.MatchId == _finishedMatchId) return;
+
+            if (State == MatchmakingState.InMatch && CurrentMatch.MatchId != abandoned.MatchId)
+            {
+                _reportProblem("\"match_abandoned\" arrived for another match and was ignored.");
+                return;
+            }
+
+            if (State == MatchmakingState.InMatch) EndMatch(MatchEndCause.ServerRestarted);
+            else MatchEnded?.Invoke(MatchEndCause.ServerRestarted);
         }
 
         // The game has a result: the player is free to search again, and the screen keeps showing it.

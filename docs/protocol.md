@@ -28,6 +28,7 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `queue_leave` | Client to server | none |
 | `queue_status` | Server to client | `searching` (boolean, required) |
 | `match_found` | Server to client | `matchId`, `color` (`white` or `black`), `opponentName`, `opponentElo` and `timeControl` (`initialSeconds`, `incrementSeconds`, `firstMoveGraceSeconds`), all required, and `resumed` (boolean) |
+| `match_abandoned` | Server to client | `matchId`, required, see [Server restart](#server-restart) |
 | `opponent_disconnected` | Server to client | `matchId` and `msLeft` (integer), see [Disconnection](#disconnection) |
 | `opponent_reconnected` | Server to client | `matchId` |
 | `move` | Client to server | `matchId`, `from` and `to` (required), `promotion` (optional) |
@@ -54,7 +55,7 @@ Both queue messages need an authenticated connection, and both are answered with
 
 ### Pairing and the match
 
-A match is only held in the server's memory while it is played. When it ends with a result it is rated and saved, see [Rating](#rating).
+A match is only held in the server's memory while it is played; the database only remembers that it is open, see [Server restart](#server-restart). When it ends with a result it is rated and saved, see [Rating](#rating).
 
 - When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
 - The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` is the name the opponent had when they logged in, and `opponentElo` their Elo when the match started. `timeControl` is 300 seconds with no increment and 10 seconds of first-move grace. The clocks start at this moment. After `match_found`, both players get `match_state`, with no `id`.
@@ -80,11 +81,22 @@ A match belongs to the two accounts, not to their connections.
 - The clocks stop when the server notices the second disconnection, which for a pulled cable can be up to 15 seconds late. Until then the clock of the side to move keeps running.
 - No player sees the clocks stopped for long: they run again as soon as the returning player has been sent the match.
 - **A newer login of the same account** (code 4001 for the older connection) takes over the seat at once. The new connection gets `match_found` with `resumed` true and `match_state` after its `auth_ok`. The opponent is told nothing, and no timer starts. Anything the older connection sends after that is ignored.
-- While the server is stopping, nobody is told about disconnections, and the matches are dropped: they are not saved and no Elo changes.
+- While the server is stopping, nobody is told about disconnections, and the matches are dropped: they are not saved and no Elo changes. The players are told after the restart, see [Server restart](#server-restart).
 - **A result the player missed:** a player who is not sent the `game_over` of their game gets it after their next login, with `missed` true. This covers a game that ended while they were offline, including a `both_disconnected` draw, which both players get this way. It also covers a game that ended between a new login and its `match_found`, and a send that the server dropped. The missed `game_over` comes right after `auth_ok`, before the reply to any later message.
   - It is sent once. The server keeps at most one per account, a newer one replacing the older, with no time limit, and loses them when it restarts.
   - A client that sends `request_state` for its old match right after `auth_ok` gets the missed `game_over` first, then the `no_match` error.
   - A `game_over` can also be queued to a connection that is already broken without the server knowing (up to 15 seconds). So the server keeps each player's last sent result for **2 minutes**. Within that time it sends it once more, with `missed` true, after a login that either replaces the connection it went to, or follows that connection ending without a proper close (heartbeat timeout or broken connection). A connection the client closed properly does not count. The client ignores a `game_over` for a match it has already finished.
+
+### Server restart
+
+A match does not survive a stop of the server, planned or not. It is abandoned: it has no result and no Elo changes.
+
+- After the restart, each player of an abandoned match gets `match_abandoned`, with no `id`, once, right after the `auth_ok` of their next login. There is no time limit, so it can be days later. If the connection breaks just as the message is sent, it is lost and not sent again, and the client only gets `no_match`.
+- A client that sends `request_state` for the match right after `auth_ok` gets `match_abandoned` first, then the `no_match` error.
+- The player is free: they can send `queue_join` at once.
+- The server adds a row to the `OpenMatches` table when a match starts, and removes it in the transaction that saves the result. Rows that are there when the server starts are the abandoned matches, and each is removed once both players have been told.
+- If the row cannot be added, the match is played as usual, but a restart could not explain its end: the client only gets `no_match`. If the server cannot save that a player was told, they are told again after another restart.
+- If a finished match could not be saved, its row is removed when the next match starts. If the server restarts before that, its players also get `match_abandoned`. No Elo changed in that case either, and a client ignores the message if that result was the last one it showed.
 
 ## Game
 
@@ -236,10 +248,12 @@ These limits, and the 10 seconds to authenticate, are in the `WebSocket` section
 - **A lost connection during a match** does not end it. The client stays in the match (`IsReconnecting`), keeps the board, the moves and the clocks, which go on counting down, and sends nothing. A move that was not confirmed is taken back. After `auth_ok` it sends `request_state` for the match:
   - `match_found` with `resumed` true for that match, then `match_state`: the game goes on.
   - `game_over` (with `missed` true) for that match: the game shows its result.
-  - `no_match` with no `game_over` before it: the match ends with the cause "no longer available".
+  - `match_abandoned`: the match ends with the cause "server restarted". The `no_match` that follows is ignored.
+  - `no_match` with neither of them before it: the match ends with the cause "no longer available".
   - A connection that ends for good (replaced login, logout, refused login, a deliberate disconnect, or running out of retries when the faster retries are off) ends the match with the cause "connection lost".
 - A `match_found` with `resumed` true while idle (for example after the game was restarted) starts following that match like a new pairing. One for another match than the current one replaces it.
 - A `game_over` with `missed` true for a match the client was not following is reported once, for the main screen. A `game_over` for the match it has just finished is ignored.
+- A `match_abandoned` for a match the client was not following (for example because the game was closed) is reported the same way, for the main screen. One for the match it has just finished is ignored, and so is one for another match than the current one.
 - The client takes its new Elo from every `game_over` that has `elo`, so the main screen is right without a new login. Without `elo`, it says that the game was not rated.
 - While reconnecting during a match, the player can leave it (`MatchmakingClient.LeaveMatch`). The server is told nothing, and the match goes on there. If the connection comes back while the server still has it, its resumed `match_found` opens it again; if it ended meanwhile, its `game_over` arrives as a missed result.
 - "Reconnect" or "Retry now" (`NetworkClient.Reconnect`) starts a new connection with the same token without passing through "disconnected", so a match is kept.
