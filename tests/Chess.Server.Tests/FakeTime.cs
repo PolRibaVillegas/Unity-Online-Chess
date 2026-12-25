@@ -12,10 +12,14 @@ internal sealed class FakeTime : TimeProvider
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
+    /// <summary>How far each reading moves the time, for code that must not read it twice.</summary>
+    public TimeSpan StepPerReading { get; set; }
+
     public override long GetTimestamp()
     {
         lock (_lock)
         {
+            _now += StepPerReading.Ticks;
             return _now;
         }
     }

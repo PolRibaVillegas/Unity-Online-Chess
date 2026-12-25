@@ -3,6 +3,7 @@ using System.Text;
 using Chess.Protocol;
 using Chess.Protocol.Auth;
 using Chess.Server.Data;
+using Chess.Server.Networking;
 using Microsoft.Extensions.Options;
 
 namespace Chess.Server.Auth;
@@ -37,18 +38,18 @@ public static class AuthEndpoints
         }
 
         AuthOptions limits = options.Value;
-        string ip = ClientIp(context);
         TimeSpan hour = TimeSpan.FromHours(1);
         if (!limiter.TryAcquire(
                 out TimeSpan retryAfter,
                 new RequestLimit("code-email:" + email, 1, limits.CodeRequestCooldownPerEmail),
                 new RequestLimit("code-email-hour:" + email, limits.MaxCodeRequestsPerEmailPerHour, hour),
-                new RequestLimit("code-ip:" + ip, limits.MaxCodeRequestsPerIpPerHour, hour)))
+                new RequestLimit("code-ip:" + LimitKey(context), limits.MaxCodeRequestsPerIpPerHour, hour)))
         {
             return RateLimited(context, retryAfter);
         }
 
-        await auth.RequestCodeAsync(email, ip, context.RequestAborted);
+        await auth.RequestCodeAsync(
+            email, ClientAddress.Text(context.Connection.RemoteIpAddress), context.RequestAborted);
 
         return Json(new RequestCodeResult { ExpiresInSeconds = (int)limits.CodeLifetime.TotalSeconds });
     }
@@ -60,7 +61,7 @@ public static class AuthEndpoints
         if (!limiter.TryAcquire(
                 out TimeSpan retryAfter,
                 new RequestLimit(
-                    "verify-ip:" + ClientIp(context), limits.MaxVerificationsPerIp, limits.VerificationWindowPerIp)))
+                    "verify-ip:" + LimitKey(context), limits.MaxVerificationsPerIp, limits.VerificationWindowPerIp)))
         {
             return RateLimited(context, retryAfter);
         }
@@ -144,17 +145,8 @@ public static class AuthEndpoints
         return token.Length == 0 ? null : token;
     }
 
-    // The address of the direct connection. Behind a proxy this will need forwarded headers (Phase 10).
-    private static string ClientIp(HttpContext context)
-    {
-        System.Net.IPAddress? address = context.Connection.RemoteIpAddress;
-        if (address == null)
-        {
-            return "unknown";
-        }
-
-        return (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
-    }
+    // For the limits. The email shows the full address instead.
+    private static string LimitKey(HttpContext context) => ClientAddress.LimitKey(context.Connection.RemoteIpAddress);
 
     private static IResult RateLimited(HttpContext context, TimeSpan retryAfter)
     {

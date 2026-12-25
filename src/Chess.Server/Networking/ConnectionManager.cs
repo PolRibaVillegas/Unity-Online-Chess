@@ -22,6 +22,10 @@ public sealed class ConnectionManager
     private int _open;
     private int _reportedFull;
 
+    // How many connections each address has open, and whether a refusal was logged since its first one.
+    private readonly object _addressLock = new();
+    private readonly Dictionary<string, (int Open, bool Reported)> _byAddress = new();
+
     public ConnectionManager(
         MessageDispatcher dispatcher,
         AccountConnections accounts,
@@ -68,11 +72,59 @@ public sealed class ConnectionManager
             }
 
             Volatile.Write(ref _reportedFull, 0);
-            await ServeAsync(context);
+
+            string address = ClientAddress.LimitKey(context.Connection.RemoteIpAddress);
+            if (!TryEnter(address))
+            {
+                context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+                await context.Response.WriteAsync("Too many connections from this address.");
+                return;
+            }
+
+            try
+            {
+                await ServeAsync(context);
+            }
+            finally
+            {
+                Leave(address);
+            }
         }
         finally
         {
             Interlocked.Decrement(ref _open);
+        }
+    }
+
+    private bool TryEnter(string address)
+    {
+        int limit = _options.Value.MaxConnectionsPerAddress;
+        lock (_addressLock)
+        {
+            (int open, bool reported) = _byAddress.GetValueOrDefault(address);
+            if (open < limit)
+            {
+                _byAddress[address] = (open + 1, reported);
+                return true;
+            }
+
+            _byAddress[address] = (open, true);
+            if (reported) return false;
+        }
+
+        // Once until all its connections have ended, so that refused clients cannot fill the log.
+        _logger.LogWarning(
+            "The address {Address} has {Limit} open connections. Its new ones are refused.", address, limit);
+        return false;
+    }
+
+    private void Leave(string address)
+    {
+        lock (_addressLock)
+        {
+            (int open, bool reported) = _byAddress[address];
+            if (open > 1) _byAddress[address] = (open - 1, reported);
+            else _byAddress.Remove(address);
         }
     }
 
@@ -92,7 +144,7 @@ public sealed class ConnectionManager
 
         _logger.LogInformation(
             "Client {ConnectionId} connected from {RemoteAddress}. Open connections: {Count}",
-            id, context.Connection.RemoteIpAddress, Count);
+            id, ClientAddress.Text(context.Connection.RemoteIpAddress), Count);
 
         // A request accepted while the server was starting to stop would be missed by CloseAll.
         if (_stopping) CloseForShutdown(connection);

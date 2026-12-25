@@ -26,7 +26,7 @@ Art is out of scope: colored squares for the board, placeholder shapes or letter
 | Resignation | Supported |
 | Timeout | Loss, except when the opponent has insufficient material, which is a draw |
 | Disconnection | See section 7 |
-| Hosting | localhost, then tunnel for friend tests, then small EU VPS (Docker + Caddy) |
+| Hosting | localhost, then a tunnel from the developer's PC. No VPS in this project (Phase 10) |
 
 ---
 
@@ -63,7 +63,6 @@ UnityOnlineChess/
 │  └─ Chess.Bots/        (bots for the stress test)
 ├─ client/               (Unity project)
 │  └─ Assets/Plugins/    (receives Chess.Core.dll and Chess.Protocol.dll, post-build copy)
-├─ docker/
 └─ docs/                 (this roadmap, protocol notes)
 ```
 
@@ -288,7 +287,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - A server restart cancels the matches being played; they are not resumed.
 - If the connection breaks just as `match_abandoned` is sent, that player sees "The match is no longer available." instead.
 - The results that players missed while away are still lost in a restart. The rating is saved.
-- There is no limit on connections per IP address yet (Phase 10).
+- There is no limit on connections per IP address yet. Phase 10 added one.
 - The cause of the 1.3 s move above is not known for certain. A later run had moves of 0.3 s, all at the same moment, while more than 1000 tasks waited in the program that runs both the bots and the server. That may be the cause, and not the server alone.
 - The other limitations after Phase 8 still apply.
 
@@ -296,14 +295,21 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 **Goal:** friends can play.
 
 1. **Localhost** for development (already used).
-2. **Tunnel** (Cloudflare Tunnel or Tailscale) exposing the server from your PC for friend test sessions. The client server address goes in a config file.
-3. **VPS** (small EU server): Docker image for `Chess.Server`, SQLite file on a persistent volume with backups, Caddy as reverse proxy for automatic HTTPS (so the client uses `wss://` and `https://`).
-4. Real email provider configured (secrets through environment variables, never in Git).
+2. **Tunnel** (a Cloudflare Quick Tunnel; Tailscale if it does not work) exposing the server from your PC for friend test sessions. The client server address goes in a config file, and the client uses `wss://` and `https://`.
+3. **VPS: not in this project** (decided 2026-12-25, to keep the cost at zero). The planned custom game would need one: Docker image, SQLite file on a persistent volume with backups, Caddy for HTTPS.
+4. Real emails, sent from a separate free Gmail account (secrets through environment variables, never in Git). Kept simple: the custom game is meant to use Steam accounts instead.
 5. A limit on connections per IP address, using the real address behind the tunnel or proxy. Until then, one computer can fill all 1000 places, and a player who loses the connection meanwhile cannot return to their match in time.
    Also a short pause between the matches of one account: accounts that start and resign matches without stopping stay within the message limit, but each match writes to the database while all matches share one lock.
 6. Windows build of the client (a zip or simple installer) with a server address config. Version it.
 
 **DoD:** a friend on another network can install the build, register, receive the email code, play a rated game against you and see their Elo update.
+
+**Steps**
+1. Server protection: real player address behind the tunnel, 20 connections per address (IPv6 by /64 block), 10 seconds between the starts of two matches of one account. Built.
+2. Client: server address in a config file, `https` and `wss`, name and version.
+3. Email sender.
+4. Tunnel test with a build.
+5. Release: zip, checklist and the final test with a friend.
 
 ### Phase 11: Optional extras (only after the first final version)
 - Smarter matchmaking (Elo range widening over time), proper rating deviation.

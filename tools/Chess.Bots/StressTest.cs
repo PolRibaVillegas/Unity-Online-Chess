@@ -61,7 +61,9 @@ internal static class StressTest
                     // The build copies the server's appsettings.json next to this program.
                     "--contentRoot=" + AppContext.BaseDirectory,
                     "--urls=http://127.0.0.1:0",
-                    "--Database:Path=" + database
+                    "--Database:Path=" + database,
+                    // All the bots share this computer's address.
+                    "--WebSocket:MaxConnectionsPerAddress=1000"
                 },
                 services => services.AddLogging(logging =>
                     logging.ClearProviders().AddProvider(new FailureLogs(stats))));

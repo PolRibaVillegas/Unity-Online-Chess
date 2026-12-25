@@ -48,6 +48,7 @@ Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenti
 Both queue messages need an authenticated connection, and both are answered with `queue_status`, which copies the request's `id`. The one exception is `queue_join` from a player in a match, described below.
 
 - `queue_join` puts the player at the end of the queue, which is first come, first served. `searching` is `true`. A player who is already queued keeps their place and gets the same reply.
+- At least 10 seconds pass between the starts of two matches of one account (`Matchmaking:TimeBetweenMatches` in `appsettings.json`). A player who joins sooner is `searching` like any other and keeps their place, but is not paired until then. Players behind them can be paired first.
 - `queue_leave` takes the player out of the queue. `searching` is `false`, also for a player who was not queued.
 - A player is queued once, through one connection. A new connection always starts outside the queue.
 - The server removes a player from the queue, with no message, as soon as their connection starts closing (disconnect, replaced login, logout, shutdown) or ends for any other reason, such as 15 seconds without a message. The client must join again after reconnecting.
@@ -57,7 +58,7 @@ Both queue messages need an authenticated connection, and both are answered with
 
 A match is only held in the server's memory while it is played; the database only remembers that it is open, see [Server restart](#server-restart). When it ends with a result it is rated and saved, see [Rating](#rating).
 
-- When a second player joins, the server takes the two oldest players in the queue and creates a match. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
+- When a second player joins, the server takes the two oldest players in the queue who may play already and creates a match. It does the same when a waiting player's 10 seconds end. The joiner's `queue_status` reply is sent first, then both players get `match_found`. It has no `id` and it ends the search: the client does not need to send `queue_leave`.
 - The server picks the colors at random. `matchId` is a random 32-character string. `opponentName` is the name the opponent had when they logged in, and `opponentElo` their Elo when the match started. `timeControl` is 300 seconds with no increment and 10 seconds of first-move grace. The clocks start at this moment. After `match_found`, both players get `match_state`, with no `id`.
 - A player in a match cannot join the queue, also while they are offline and after they return: `queue_join` gets an `error` with `already_in_match`. `queue_leave` still gets `queue_status` with `searching` false, and the match goes on. A `queue_status` with `searching` false that arrives after `match_found` does not end the match.
 - No message leaves a match. To give up, a player sends `resign` (see [Game](#game)). Losing the connection does not end the match: see [Disconnection](#disconnection).
@@ -212,9 +213,12 @@ A connection dropped for being silent, or for not reading its messages, gets no 
 - A message can arrive in at most 64 fragments. More close the connection with 4006 too.
 - The allowance belongs to the connection, so a new connection starts with a full one.
 - The server accepts 1000 open connections, logged in or not. Above that, `/ws` answers with HTTP 503.
+- The server accepts 20 open connections from one address, logged in or not. Above that, `/ws` answers with HTTP 429. An IPv6 address counts together with its whole /64 block, because one home usually has one.
 - The first 5 rejected messages of a connection are logged one by one, and the rest only at the Debug level. When the connection ends, one line gives the total.
 
-The values are in the `WebSocket` section of `appsettings.json`. There is no limit per IP address yet (Phase 10).
+The values are in the `WebSocket` section of `appsettings.json`.
+
+The address is the one of the direct connection. If that is a proxy or tunnel on the server's own machine, it is the last one in the `X-Forwarded-For` header, which the proxy adds itself. The header is ignored from any other machine. The login limits use the same address.
 
 ## Authentication
 
@@ -296,7 +300,7 @@ A failure has a body such as `{ "error": "invalid_code", "attemptsLeft": 3 }`:
 | `unauthorized` | 401 | Logout without a token |
 | `rate_limited` | 429 | `retryAfterSeconds` and the `Retry-After` header say how long to wait |
 
-Rate limits: one code per email per minute and 5 per hour, 20 code requests per IP address per hour, and 30 calls to `/auth/verify` per IP address per 10 minutes. Refused calls are not counted. The counts are kept in memory.
+Rate limits: one code per email per minute and 5 per hour, 20 code requests per IP address per hour, and 30 calls to `/auth/verify` per IP address per 10 minutes. IPv6 addresses count by /64 block (see [Limits](#limits)). Refused calls are not counted. The counts are kept in memory.
 
 ## Version
 

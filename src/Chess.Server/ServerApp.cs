@@ -3,6 +3,7 @@ using Chess.Server.Data;
 using Chess.Server.Matchmaking;
 using Chess.Server.Networking;
 using Chess.Server.Rating;
+using Microsoft.AspNetCore.HttpOverrides;
 
 namespace Chess.Server;
 
@@ -18,6 +19,20 @@ public static class ServerApp
             .Bind(builder.Configuration.GetSection(WebSocketServerOptions.SectionName))
             .Validate(options => options.IsValid(), "Every value in the WebSocket section must be greater than zero.")
             .ValidateOnStart();
+
+        builder.Services.AddOptions<MatchmakingOptions>()
+            .Bind(builder.Configuration.GetSection(MatchmakingOptions.SectionName))
+            .Validate(options => options.IsValid(), "Matchmaking:TimeBetweenMatches must be from zero to one hour.")
+            .ValidateOnStart();
+
+        // A tunnel or proxy reports the player's address in X-Forwarded-For. By default only one on this
+        // machine is believed, and only the last address, which is the one it added itself: anything
+        // else could be made up by the client to avoid the limits per address.
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+            options.ForwardLimit = 1;
+        });
 
         builder.Services.AddChessDatabase(builder.Configuration);
 
@@ -40,6 +55,8 @@ public static class ServerApp
 
         WebApplication app = builder.Build();
 
+        // First, so that everything after it sees the player's own address.
+        app.UseForwardedHeaders();
         app.UseWebSockets();
         app.MapGet("/", () => "Chess server is running.");
         app.MapAuthEndpoints();
