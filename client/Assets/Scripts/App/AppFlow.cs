@@ -22,8 +22,14 @@ namespace ChessClient.App
         /// <summary>Null while nobody is logged in.</summary>
         public PlayerSession Session { get; private set; }
 
-        /// <summary>Where the server is: this PC, or the "-server" command-line option.</summary>
+        /// <summary>Where the server is. Not to be used while <see cref="ServerProblem"/> is set.</summary>
         public ServerAddress Server { get; private set; }
+
+        /// <summary>
+        /// What is wrong with the configured server address, or null. The login screen shows it,
+        /// and nobody can log in until it is corrected and the game is started again.
+        /// </summary>
+        public string ServerProblem { get; private set; }
 
         /// <summary>The server connection. It stays across scene changes.</summary>
         public NetworkClient Network { get; private set; }
@@ -71,10 +77,17 @@ namespace ChessClient.App
             Instance = host.AddComponent<AppFlow>();
             DontDestroyOnLoad(host);
 
-            // This PC, unless the game was started with "-server host[:port]".
-            Instance.Server = ServerAddress.FromCommandLine(
-                Environment.GetCommandLineArgs(), problem => Debug.LogWarning("[Net] " + problem));
-            if (Instance.Server != ServerAddress.Default)
+            // "-server", then server.txt next to the .exe, then this PC. The editor has no such file.
+            string serverFile = Application.isEditor
+                ? null
+                : Path.Combine(Path.GetDirectoryName(Application.dataPath), ServerAddress.FileName);
+            ServerAddress server = ServerAddress.Choose(
+                Environment.GetCommandLineArgs(), serverFile, out string serverProblem);
+            Instance.ServerProblem = serverProblem;
+            Instance.Server = server ?? ServerAddress.Default;
+            if (serverProblem != null)
+                Debug.LogWarning("[Net] " + serverProblem);
+            else if (Instance.Server != ServerAddress.Default)
                 Debug.Log("[Net] Using the server at " + Instance.Server.Http + ".");
 
             // It connects only once there is a session token, which comes from the login screen.
@@ -119,6 +132,8 @@ namespace ChessClient.App
         /// </summary>
         public bool TryRestoreLogin()
         {
+            if (ServerProblem != null) return false;
+
             string token = _memory.Restore();
             if (token == null) return false;
 

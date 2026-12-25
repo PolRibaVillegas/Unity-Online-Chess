@@ -106,6 +106,16 @@ namespace ChessClient.UI
             return label;
         }
 
+        /// <summary>The version of the game, small, in the bottom right corner.</summary>
+        public static void CreateVersionLabel(RectTransform canvas)
+        {
+            TextMeshProUGUI label = CreateLabel(
+                canvas, "Version " + Application.version, 24f,
+                new Vector2(1f, 0f), new Vector2(-20f, 20f), new Vector2(300f, 40f));
+            label.alignment = TextAlignmentOptions.MidlineRight;
+            label.color = new Color(1f, 1f, 1f, 0.6f);
+        }
+
         public static Button CreateButton(
             RectTransform parent, string text, Vector2 anchor, Vector2 position, UnityAction onClick)
         {

@@ -124,7 +124,7 @@ To start from a specific position while testing, set **Start Fen** on the `GameS
 
 The game starts on the login screen, so the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with a button to reconnect. The local game is reached from the Main screen. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
 
-The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\DefaultCompany\client\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
+The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\Themed\Unity Online Chess\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
 
 To play an online match, log in as two different users (for example, one in the editor and one in a build) and press **Find match** on both. The server decides every move, the clocks and the result. For quick tests, the server can start matches from a chosen position or with less time: see [`docs/protocol.md`](docs/protocol.md).
 
@@ -132,7 +132,24 @@ If a connection is lost during a match, the game keeps the board and reconnects 
 
 To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
 
-To play from another machine on the same network, start the server with `dotnet run --project src/Chess.Server -- --urls=http://0.0.0.0:5260`, and the build with `client.exe -server <server's IPv4 address>:5260` (for testing; Phase 10 replaces it with a configuration file). A saved login is kept per server address. The Phase 7 checklist, [`docs/manual-tests/phase-7.md`](docs/manual-tests/phase-7.md), has the full steps.
+To play from another machine on the same network, start the server with `dotnet run --project src/Chess.Server -- --urls=http://0.0.0.0:5260`, and give the build the address `<server's IPv4 address>:5260`, as described below. The Phase 7 checklist, [`docs/manual-tests/phase-7.md`](docs/manual-tests/phase-7.md), has the full steps.
+
+### Server address of the client
+
+A build looks for the server in this order:
+
+1. The command line: `client.exe -server <address>`.
+2. The file `server.txt` in the same folder as the `.exe`. It holds only the address, on one line.
+3. `localhost:5260`.
+
+The Unity editor ignores the file. An address is written in one of two ways:
+
+- `https://chess.example.com`, with a port if it is not 443: encrypted (`https` and `wss`), for a server behind a tunnel or proxy.
+- `192.168.1.20:5260` or `192.168.1.20`: not encrypted, for this PC and the local network. The default port is 5260.
+
+If the address is not valid, the login screen says so and nobody can log in until it is corrected and the game restarted. A saved login is kept per server address.
+
+The version shown in the corner of the login and main screens is **Edit > Project Settings > Player > Version**.
 
 ### Tests
 

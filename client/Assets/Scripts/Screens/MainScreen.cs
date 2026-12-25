@@ -47,6 +47,7 @@ namespace ChessClient.Screens
                 canvas, "Play local game", center, new Vector2(0f, -80f), AppFlow.Instance.GoToGame);
             UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -180f), AppFlow.Instance.LogOut);
             ConnectionPanel.Create(canvas);
+            UiFactory.CreateVersionLabel(canvas);
 
             // These objects outlive this screen, so OnDestroy removes the handlers.
             _matchmaking = AppFlow.Instance.Matchmaking;
