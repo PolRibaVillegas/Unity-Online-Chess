@@ -138,8 +138,8 @@ To play from another machine on the same network, start the server with `dotnet 
 
 A build looks for the server in this order:
 
-1. The command line: `client.exe -server <address>`.
-2. The file `server.txt` in the same folder as the `.exe`. It holds only the address, on one line.
+1. The command line: `& ".\Unity Online Chess.exe" -server <address>` in PowerShell, from the build's folder.
+2. The file `server.txt` in the same folder as the `.exe`. A build does not create it. It holds only the address, on one line.
 3. `localhost:5260`.
 
 The Unity editor ignores the file. An address is written in one of two ways:
