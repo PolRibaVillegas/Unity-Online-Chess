@@ -46,7 +46,7 @@ Everything runs on one PC. Start with Unity, `client.exe` and the server closed.
 1. Press "Find match" on both, play a few moves and resign with one.
 2. Expected on both: the result, the reason and the own Elo with its change. Back on the main screen, the Elo is the new one.
 
-- [ ] A rated game
+- [x] A rated game (2026-12-25)
 
 ### 2. Losing the connection
 
@@ -55,7 +55,7 @@ Everything runs on one PC. Start with Unity, `client.exe` and the server closed.
 3. Open `client.exe` again before it ends. Expected: B is back in the same match, and A's box disappears.
 4. Play one move with each player. Leave this match open for the next test.
 
-- [ ] Losing the connection
+- [x] Losing the connection (2026-12-25)
 
 ### 3. The server restarts during a match
 
@@ -64,7 +64,7 @@ Everything runs on one PC. Start with Unity, `client.exe` and the server closed.
 3. Expected on both: the main screen with "The server restarted, so your match was cancelled. Your Elo has not changed.", and the same Elo as before.
 4. Press "Find match" on both. Expected: a new match starts. Resign it.
 
-- [ ] The server restarts during a match
+- [x] The server restarts during a match (2026-12-25)
 
 ### 4. Logging out
 
@@ -72,7 +72,7 @@ Everything runs on one PC. Start with Unity, `client.exe` and the server closed.
 2. Close `client.exe` and open it again. Expected: it asks for the login, because the saved one was deleted.
 3. Log in again. Expected: the main screen with the same Elo. A stays connected all the time.
 
-- [ ] Logging out
+- [x] Logging out (2026-12-25)
 
 ### Afterwards
 
