@@ -11,6 +11,8 @@ internal sealed class StressStats
 
     private readonly ConcurrentDictionary<string, string> _results = new();
     private readonly ConcurrentDictionary<string, int> _decided = new();
+    private readonly ConcurrentDictionary<(string Bot, string MatchId), bool> _told = new();
+    private readonly ConcurrentQueue<(string Bot, DateTimeOffset From, DateTimeOffset To)> _leaving = new();
     private readonly ConcurrentQueue<string> _failures = new();
     private readonly ConcurrentQueue<string> _slowMoves = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -18,6 +20,7 @@ internal sealed class StressStats
     private int _refusals;
     private int _departures;
     private int _failureCount;
+    private volatile bool _interrupted;
 
     public Durations Moves { get; } = new();
 
@@ -48,8 +51,15 @@ internal sealed class StressStats
     /// <summary>The first failures. The rest are only counted.</summary>
     public IReadOnlyCollection<string> Failures => _failures;
 
+    /// <summary>True if the run was stopped with Ctrl+C.</summary>
+    public bool Interrupted => _interrupted;
+
+    /// <summary>From here on nothing counts as a failure, because the server is closing everything.</summary>
+    public void Interrupt() => _interrupted = true;
+
     public void Fail(string failure)
     {
+        if (_interrupted) return;
         if (Interlocked.Increment(ref _failureCount) <= 30) _failures.Enqueue(failure);
     }
 
@@ -60,6 +70,7 @@ internal sealed class StressStats
     /// <summary>The two players of a match, and a result that is sent again, must all say the same.</summary>
     public void Result(string bot, GameOverPayload over)
     {
+        _told[(bot, over.MatchId)] = true;
         string result = $"{over.Result} {over.Reason} {over.Elo?.White.After}/{over.Elo?.Black.After}";
         if (_results.GetOrAdd(over.MatchId, result) != result)
         {
@@ -91,7 +102,26 @@ internal sealed class StressStats
 
     public void ExpectedRefusal() => Interlocked.Increment(ref _refusals);
 
-    public void Left() => Interlocked.Increment(ref _departures);
+    /// <param name="from">When it began to close the connection.</param>
+    /// <param name="to">When the connection was closed.</param>
+    public void Left(string bot, DateTimeOffset from, DateTimeOffset to)
+    {
+        Interlocked.Increment(ref _departures);
+        _leaving.Enqueue((bot, from, to));
+    }
+
+    public bool WasTold(string bot, string matchId) => _told.ContainsKey((bot, matchId));
+
+    /// <summary>
+    /// True if the bot was closing its connection at that time, with a second to spare. A result sent
+    /// then can be lost.
+    /// </summary>
+    public bool WasLeaving(string bot, DateTimeOffset time)
+    {
+        TimeSpan margin = TimeSpan.FromSeconds(1);
+        return _leaving.Any(leaving =>
+            leaving.Bot == bot && time >= leaving.From - margin && time <= leaving.To + margin);
+    }
 }
 
 /// <summary>

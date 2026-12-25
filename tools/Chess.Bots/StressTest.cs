@@ -69,9 +69,14 @@ internal static class StressTest
             app.Services.GetRequiredService<Matchmaker>().ResultDecided += over => stats.ServerDecided(over.MatchId);
             await app.StartAsync();
 
-            await PlayAsync(app, options, stats, print);
-            await CheckNothingIsLeftAsync(app, stats);
-            await CheckDatabaseAsync(app, stats, print);
+            // The server handles Ctrl+C itself: it closes every connection, but does not end this program.
+            using (app.Lifetime.ApplicationStopping.Register(stats.Interrupt))
+            {
+                await PlayAsync(app, options, stats, print);
+                if (!stats.Interrupted) await CheckNothingIsLeftAsync(app, stats);
+                if (!stats.Interrupted) await CheckDatabaseAsync(app, stats, print);
+            }
+
             await app.StopAsync();
         }
         finally
@@ -83,6 +88,8 @@ internal static class StressTest
 
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
+
+        if (stats.Interrupted) return stats;
 
         print("Move confirmed after: " + stats.Moves);
         foreach (string slow in stats.SlowMoves.Take(20)) print("  slow move at " + slow);
@@ -121,7 +128,7 @@ internal static class StressTest
         TimeSpan nextLine = every;
         var active = new List<int>();
         var memory = new List<double>();
-        while (clock.Elapsed < options.Duration)
+        while (clock.Elapsed < options.Duration && !stats.Interrupted)
         {
             await Task.Delay(250);
             active.Add(matchmaker.ActiveMatchCount);
@@ -129,12 +136,20 @@ internal static class StressTest
 
             nextLine += every;
 
-            // Only what is still in use after a full collection: garbage is not a leak.
-            double megabytes = GC.GetTotalMemory(forceFullCollection: true) / 1e6;
+            // Only what is still in use after a full collection: garbage is not a leak. A full collection
+            // stops the whole process, so not when other tests run in it.
+            double megabytes = GC.GetTotalMemory(forceFullCollection: options.CheckSpeedAndMemory) / 1e6;
             memory.Add(megabytes);
             using var process = Process.GetCurrentProcess();
             print(FormattableString.Invariant(
                 $"{clock.Elapsed:mm\\:ss}  matches: {active[^1]}, finished: {stats.Decided.Count}, moves: {stats.Moves.Count}, 99% within {stats.Moves.Percentile(0.99):0} ms, memory: {megabytes:0.0} MB, handles: {process.HandleCount}, threads: {process.Threads.Count}, failures: {stats.FailureCount}"));
+        }
+
+        if (stats.Interrupted)
+        {
+            giveUp.Cancel();
+            await Task.WhenAll(running);
+            return;
         }
 
         // Without the start, when everybody is still looking for the first game.
@@ -240,7 +255,20 @@ internal static class StressTest
             elo[match.BlackId] = match.BlackEloAfter;
         }
 
-        foreach (User user in await db.Users.AsNoTracking().ToListAsync())
+        List<User> users = await db.Users.AsNoTracking().ToListAsync();
+        Dictionary<int, string> names = users.ToDictionary(user => user.Id, user => user.Username);
+        foreach (MatchRecord match in matches)
+        {
+            foreach (string bot in new[] { names[match.WhiteId], names[match.BlackId] })
+            {
+                if (!stats.WasTold(bot, match.Id) && !stats.WasLeaving(bot, match.EndedAt))
+                {
+                    stats.Fail($"{bot} was never told the result of match {match.Id} ({match.Reason}).");
+                }
+            }
+        }
+
+        foreach (User user in users)
         {
             if (user.Elo != elo[user.Id]) stats.Fail($"{user.Username} has {user.Elo} Elo instead of {elo[user.Id]}.");
         }

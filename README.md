@@ -156,7 +156,7 @@ dotnet run --project tools/Chess.Bots -- --matches 50 --minutes 10
 
 Bots play random moves in many matches at once. They sometimes resign, offer a draw, or leave and come back. The program starts a server of its own on a free port, with a temporary database that it deletes at the end, so it does not touch your accounts. Close Unity and other heavy programs first, because it also measures speed.
 
-It prints a line now and then, and `PASS` or `FAIL` with the reasons at the end. It passes if the server logged no errors, no bot got an unexpected message, every match was saved once with the right Elo, nothing was left behind (matches, connections, queued players, open matches), memory stopped growing (only judged in runs of 10 minutes or more), 99% of the moves were confirmed within 100 ms and none took over a second. About 15 ms of each move is the bots' own waiting between checks for new messages.
+It prints a line now and then, and `PASS` or `FAIL` with the reasons at the end. It passes if the server logged no errors, no bot got an unexpected message, every match was saved once with the right Elo, both players were told each result, nothing was left behind (matches, connections, queued players, open matches), memory stopped growing (only judged in runs of 10 minutes or more), 99% of the moves were confirmed within 100 ms and none took over a second. About 15 ms of each move is the bots' own waiting between checks for new messages.
 
 The server reports how long the lock that all matches share is waited for and held, as the .NET metrics `chess.matchmaker.lock.wait` and `chess.matchmaker.lock.hold` of the meter `Chess.Server`.
 

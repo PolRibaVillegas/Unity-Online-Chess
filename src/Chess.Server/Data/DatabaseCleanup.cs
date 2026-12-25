@@ -84,8 +84,9 @@ public sealed class DatabaseCleanup : BackgroundService
                     codes, sessions, matches);
             }
         }
-        // An exception here would stop the whole server.
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        // An exception here would stop the whole server. Only the cancellation of a server stop may leave.
+        catch (Exception exception) when (
+            exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             _logger.LogError(exception, "The database cleanup failed. It runs again in an hour.");
         }

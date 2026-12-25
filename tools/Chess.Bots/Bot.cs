@@ -252,11 +252,12 @@ internal sealed class Bot
     // Half of the time the connection drops and the game stays open; otherwise the game is closed too.
     private async Task LeaveAsync()
     {
-        _stats.Left();
+        DateTimeOffset from = DateTimeOffset.UtcNow;
         _leftThisMatch = true;
         bool closesTheGame = _random.Next(2) == 0;
         ServerConnection connection = _connection!;
         await connection.StopAsync();
+        _stats.Left(_name, from, DateTimeOffset.UtcNow);
         Pump(connection, live: false);
         _connection = null;
         _wasConnected = false;

@@ -31,7 +31,13 @@ public class MatchLogTests
         AssertLogged(logs, LogLevel.Warning, matchId, "had 1 rejected messages in total");
         AssertLogged(logs, LogLevel.Information, matchId, "disconnected: ConnectionLost");
 
+        // The line is written just after "auth_ok" is sent, and before the next message is handled.
         using ClientWebSocket back = await server.ConnectAuthenticatedAsync(token);
+        await back.SendTextAsync(ProtocolCodec.Encode(MessageTypes.Ping, "p"));
+        while ((await back.ReceiveMessageAsync()).Type != MessageTypes.Pong)
+        {
+        }
+
         AssertLogged(logs, LogLevel.Information, matchId, "authenticated as user");
     }
 

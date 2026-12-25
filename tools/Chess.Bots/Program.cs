@@ -32,11 +32,14 @@ Console.WriteLine(FormattableString.Invariant(
 
 StressStats stats = await StressTest.RunAsync(options, Console.WriteLine);
 
+if (stats.Interrupted) Console.WriteLine("Interrupted: the final checks were not done.");
 foreach (string failure in stats.Failures) Console.WriteLine("FAILURE: " + failure);
 if (stats.FailureCount > stats.Failures.Count)
 {
     Console.WriteLine($"... and {stats.FailureCount - stats.Failures.Count} more.");
 }
+
+if (stats.Interrupted) return 1;
 
 Console.WriteLine(stats.FailureCount == 0 ? "PASS" : $"FAIL: {stats.FailureCount} failures.");
 return stats.FailureCount == 0 ? 0 : 1;

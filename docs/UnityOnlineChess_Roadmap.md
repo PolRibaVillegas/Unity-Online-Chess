@@ -261,7 +261,15 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - Protocol version number checked on connect, so old clients get a clear "please update" message.
 - Cleanup of expired login requests and sessions (background job).
 
-**DoD:** 50+ simultaneous bot matches run without errors or leaks, and malformed messages never crash the server.
+**DoD:** 50+ simultaneous bot matches run without errors or leaks, and malformed messages never crash the server. The checklist is in [`docs/manual-tests/phase-9.md`](manual-tests/phase-9.md).
+
+**As built** (details in `docs/protocol.md`, "Server restart", "Limits" and "Version")
+- Protocol version 5. The server accepts only its own version, and the client says which side is out of date.
+- Each connection can send 40 messages at once and then 10 per second, and the server accepts 1000 connections. An unexpected error closes only the connections it affects.
+- `OpenMatches` has a row for each match being played. A row that is still there when the server starts is a match that was cut off: it is not rated, and `match_abandoned` tells each player once.
+- Old login codes, sessions and cut-off matches are deleted when the server starts and every hour.
+- Every log line about a match has its id, also the lines about its players' connections.
+- The lock that all matches share reports how long it is waited for and held, as .NET metrics.
 
 **Stress test** (`tools/Chess.Bots`, server and bots on the same PC, debug build, 10 minutes each, both passed)
 
@@ -276,6 +284,14 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - One lock for all matches is enough at this size.
 - An earlier 200-match run had one move of 236,256 that took 1.3 s. The lock was not the cause (its longest wait was 0.2 s), and it did not happen again. The bots now print details about every move over 200 ms.
 
+**Known limitations after Phase 9**
+- A server restart cancels the matches being played; they are not resumed.
+- If the connection breaks just as `match_abandoned` is sent, that player sees "The match is no longer available." instead.
+- The results that players missed while away are still lost in a restart. The rating is saved.
+- There is no limit on connections per IP address yet (Phase 10).
+- The cause of the 1.3 s move above is not known for certain. A later run had moves of 0.3 s, all at the same moment, while more than 1000 tasks waited in the program that runs both the bots and the server. That may be the cause, and not the server alone.
+- The other limitations after Phase 8 still apply.
+
 ### Phase 10: Deployment and distribution
 **Goal:** friends can play.
 
@@ -284,6 +300,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 3. **VPS** (small EU server): Docker image for `Chess.Server`, SQLite file on a persistent volume with backups, Caddy as reverse proxy for automatic HTTPS (so the client uses `wss://` and `https://`).
 4. Real email provider configured (secrets through environment variables, never in Git).
 5. A limit on connections per IP address, using the real address behind the tunnel or proxy. Until then, one computer can fill all 1000 places, and a player who loses the connection meanwhile cannot return to their match in time.
+   Also a short pause between the matches of one account: accounts that start and resign matches without stopping stay within the message limit, but each match writes to the database while all matches share one lock.
 6. Windows build of the client (a zip or simple installer) with a server address config. Version it.
 
 **DoD:** a friend on another network can install the build, register, receive the email code, play a rated game against you and see their Elo update.
