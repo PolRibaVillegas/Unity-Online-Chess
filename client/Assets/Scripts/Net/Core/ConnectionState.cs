@@ -23,6 +23,10 @@ namespace ChessClient.Net
         /// <summary>A newer connection logged in to the same account. The token is still valid.</summary>
         Replaced,
         /// <summary>The session was logged out.</summary>
-        SessionEnded
+        SessionEnded,
+        /// <summary>This game's protocol version is older than the server's. The token is still valid.</summary>
+        ClientOutdated,
+        /// <summary>This game's protocol version is newer than the server's. The token is still valid.</summary>
+        ServerOutdated
     }
 }

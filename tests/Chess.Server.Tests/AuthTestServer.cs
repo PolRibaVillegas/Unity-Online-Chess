@@ -68,15 +68,19 @@ internal sealed class AuthTestServer : IAsyncDisposable
 
     public RecordingEmailSender Mail { get; } = new();
 
-    public static async Task<AuthTestServer> StartAsync()
+    /// <param name="settings">Other settings, such as "Auth:MaxVerificationsPerIp=5".</param>
+    public static async Task<AuthTestServer> StartAsync(
+        Action<IServiceCollection>? configureServices = null, params string[] settings)
     {
         var server = new AuthTestServer();
         server._app = ServerApp.Create(
-            new[] { "--urls=http://127.0.0.1:0", server._database.ServerArgument },
+            new[] { "--urls=http://127.0.0.1:0", server._database.ServerArgument }
+                .Concat(settings.Select(setting => "--" + setting)).ToArray(),
             services =>
             {
                 services.AddSingleton<TimeProvider>(server.Clock);
                 services.AddSingleton<IEmailSender>(server.Mail);
+                configureServices?.Invoke(services);
             });
         await server._app.StartAsync();
         server._http.BaseAddress = new Uri(server._app.Urls.First());

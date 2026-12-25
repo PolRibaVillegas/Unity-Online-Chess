@@ -1,9 +1,15 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Networking;
 using ChessClient.Net;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using ConnectionState = ChessClient.Net.ConnectionState;
 
 namespace Chess.Server.Tests;
 
@@ -39,11 +45,11 @@ public class ClientConnectionTests
         await client.WaitForStateAsync(ConnectionState.Connected);
 
         Assert.True(client.Connection.Send(
-            ProtocolCodec.Encode(MessageTypes.Echo, "r1", new EchoPayload { Text = "hello" })));
+            ProtocolCodec.Encode(MessageTypes.QueueLeave, "r1")));
 
         // "auth_ok" is also passed on, so the wait is for the reply itself.
         NetworkEvent reply = await client.WaitForAsync(e =>
-            e.Kind == NetworkEventKind.MessageReceived && e.Message.Type == MessageTypes.EchoReply);
+            e.Kind == NetworkEventKind.MessageReceived && e.Message.Type == MessageTypes.QueueStatus);
         Assert.Equal("r1", reply.Message.Id);
     }
 
@@ -208,6 +214,29 @@ public class ClientConnectionTests
         Assert.Contains(MessageTypes.AuthFailed, messages);
     }
 
+    [Theory]
+    [InlineData(ProtocolInfo.Version + 1, DisconnectCause.ClientOutdated)]
+    [InlineData(ProtocolInfo.Version - 1, DisconnectCause.ServerOutdated)]
+    // Without the message, the close code alone is enough to stop.
+    [InlineData(null, DisconnectCause.ClientOutdated)]
+    public async Task RefusedVersion_EndsWithoutRetrying_AlsoDuringAMatch(int? serverVersion, DisconnectCause expected)
+    {
+        await using WebApplication server = await StartOtherVersionServerAsync(serverVersion);
+        var address = new Uri(server.Urls.Single().Replace("http://", "ws://") + "/ws");
+        await using var client = new TestConnection(address, new ConnectionSettings());
+        client.Connection.KeepReconnecting = true;
+        var states = new List<ConnectionState>();
+
+        NetworkEvent end = await client.WaitForAsync(e =>
+        {
+            if (e.Kind == NetworkEventKind.StateChanged) states.Add(e.State);
+            return e.Kind == NetworkEventKind.StateChanged && e.State == ConnectionState.Disconnected;
+        });
+
+        Assert.Equal(expected, end.Cause);
+        Assert.Equal(new[] { ConnectionState.Connecting, ConnectionState.Disconnected }, states);
+    }
+
     [Fact]
     public async Task ReplacedClient_DoesNotReconnect()
     {
@@ -267,6 +296,37 @@ public class ClientConnectionTests
         Assert.Equal(2, waits);
         Assert.Equal(DisconnectCause.Other, end.Cause);
         Assert.Contains("Gave up after 2 retries", end.Detail);
+    }
+
+    // Refuses every client as a server of that version would. With null, it only closes.
+    private static async Task<WebApplication> StartOtherVersionServerAsync(int? version)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        WebApplication app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        app.UseWebSockets();
+        app.Map("/ws", async (HttpContext context) =>
+        {
+            using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
+            using var timeout = TestClient.Timeout();
+            var buffer = new byte[4096];
+            await socket.ReceiveAsync(buffer, timeout.Token);
+            if (version != null)
+            {
+                string refusal = ProtocolCodec.Encode(MessageTypes.Error, "a1", new ErrorPayload
+                {
+                    Code = ErrorCodes.VersionMismatch, Message = "Another version.", ServerVersion = version
+                });
+                await socket.SendAsync(
+                    Encoding.UTF8.GetBytes(refusal), WebSocketMessageType.Text, true, timeout.Token);
+            }
+
+            await socket.CloseAsync(
+                (WebSocketCloseStatus)SocketCloseCodes.VersionMismatch, "", timeout.Token);
+        });
+        await app.StartAsync();
+        return app;
     }
 
     // A port that was free a moment ago, so nothing should be listening on it.

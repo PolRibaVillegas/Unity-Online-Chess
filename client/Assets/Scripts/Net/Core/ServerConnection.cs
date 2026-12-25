@@ -270,7 +270,8 @@ namespace ChessClient.Net
                         {
                             session.ServerAskedToClose = true;
                             DisconnectCause cause = CauseOf((int?)result.CloseStatus);
-                            if (cause != DisconnectCause.Other) session.Cause = cause;
+                            // A message before the close can have said more than the code does.
+                            if (session.Cause == DisconnectCause.Other) session.Cause = cause;
                             return $"The server closed the connection ({(int?)result.CloseStatus} " +
                                    $"{result.CloseStatusDescription}).";
                         }
@@ -326,6 +327,15 @@ namespace ChessClient.Net
                 // Final even if the close that follows never arrives.
                 session.Cause = DisconnectCause.LoginRejected;
             }
+            else if (envelope.Type == MessageTypes.Error && !session.Authenticated
+                && ProtocolCodec.TryReadPayload(envelope, out ErrorPayload refusal)
+                && refusal.Code == ErrorCodes.VersionMismatch)
+            {
+                // Final too. Only the server's number tells which side is the old one.
+                session.Cause = refusal.ServerVersion < ProtocolInfo.Version
+                    ? DisconnectCause.ServerOutdated
+                    : DisconnectCause.ClientOutdated;
+            }
 
             Publish(NetworkEvent.Received(envelope));
         }
@@ -337,6 +347,7 @@ namespace ChessClient.Net
                 case SocketCloseCodes.Replaced: return DisconnectCause.Replaced;
                 case SocketCloseCodes.AuthFailed: return DisconnectCause.LoginRejected;
                 case SocketCloseCodes.SessionEnded: return DisconnectCause.SessionEnded;
+                case SocketCloseCodes.VersionMismatch: return DisconnectCause.ClientOutdated;
                 default: return DisconnectCause.Other;
             }
         }

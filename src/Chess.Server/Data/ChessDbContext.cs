@@ -17,6 +17,8 @@ public sealed class ChessDbContext : DbContext
 
     public DbSet<MatchRecord> Matches => Set<MatchRecord>();
 
+    public DbSet<OpenMatch> OpenMatches => Set<OpenMatch>();
+
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UnixMillisecondsConverter>();
@@ -63,6 +65,20 @@ public sealed class ChessDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(m => m.BlackId)
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Only a notice for the players, so unlike a saved match it does not outlive them.
+        modelBuilder.Entity<OpenMatch>(match =>
+        {
+            match.Property(m => m.Id).HasMaxLength(MatchRecord.MaxIdLength);
+            match.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(m => m.WhiteId)
+                .OnDelete(DeleteBehavior.Cascade);
+            match.HasOne<User>()
+                .WithMany()
+                .HasForeignKey(m => m.BlackId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -21,8 +21,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 6 | Authoritative match | Done |
 | 7 | Disconnection and reconnection | Done |
 | 8 | Elo and persistence | Done |
-| 9 | Hardening and testing | Next |
-| 10 | Deployment and distribution | Pending |
+| 9 | Hardening and testing | Done |
+| 10 | Deployment and distribution | Next |
 
 ## Tech stack
 
@@ -43,6 +43,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 ├─ tests/
 │  ├─ Chess.Core.Tests/
 │  └─ Chess.Server.Tests/
+├─ tools/
+│  └─ Chess.Bots/        Bots that play many matches at once, to stress-test the server
 ├─ client/               Unity project
 │  └─ Assets/
 │     ├─ Plugins/        Receives Chess.Core.dll and Chess.Protocol.dll (generated, not committed)
@@ -84,11 +86,13 @@ dotnet build
 dotnet run --project src/Chess.Server
 ```
 
-It listens on `http://localhost:5260`, with the WebSocket endpoint at `/ws`. Stop it with Ctrl+C. To see every received message in the log, add `-- --Logging:LogLevel:Chess.Server=Debug`.
+It listens on `http://localhost:5260`, with the WebSocket endpoint at `/ws`. Stop it with Ctrl+C. To see every received message in the log, add `-- --Logging:LogLevel:Chess.Server=Debug`. Every line about a match has its id, also the ones about its players' connections, so searching the log for the id shows the whole match.
 
 ### Database
 
 The server keeps its data in SQLite, by default in `src/Chess.Server/App_Data/chess.db`, which Git ignores. The `Database:Path` setting changes the location; a relative path starts at the server's content root, which is the project folder under `dotnet run`. The server logs the full path when it starts, and creates or updates the schema by applying the EF Core migrations.
+
+When it starts, and then every hour, the server deletes old login codes, sessions that no longer work, and cut-off matches older than 30 days.
 
 To reset the database, stop the server and delete the `App_Data` folder.
 
@@ -118,13 +122,13 @@ The login endpoints are described in [`docs/protocol.md`](docs/protocol.md). In 
 
 To start from a specific position while testing, set **Start Fen** on the `GameScreen` object in the `Game` scene. Clear it before committing the scene.
 
-The game starts on the login screen, so the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with buttons to send a test message and to reconnect. The local game is reached from the Main screen. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
+The game starts on the login screen, so the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with a button to reconnect. The local game is reached from the Main screen. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
 
 The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\DefaultCompany\client\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
 
 To play an online match, log in as two different users (for example, one in the editor and one in a build) and press **Find match** on both. The server decides every move, the clocks and the result. For quick tests, the server can start matches from a chosen position or with less time: see [`docs/protocol.md`](docs/protocol.md).
 
-If a connection is lost during a match, the game keeps the board and reconnects by itself: the player has 60 seconds to return, and a restarted game goes straight back into its match. The rules are in [`docs/protocol.md`](docs/protocol.md), "Disconnection".
+If a connection is lost during a match, the game keeps the board and reconnects by itself: the player has 60 seconds to return, and a restarted game goes straight back into its match. If the server itself restarts, the match is cancelled with no Elo change, and both players are told when they next connect. The rules are in [`docs/protocol.md`](docs/protocol.md), "Disconnection" and "Server restart".
 
 To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
 
@@ -142,7 +146,19 @@ dotnet test
 dotnet test --filter "FullyQualifiedName!~PerftTests"
 ```
 
-`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages), the connection tests, which start the server on a free local port, and tests of the client networking code in `client/Assets/Scripts/Net/Core/`, which does not use Unity APIs. The message format is described in [`docs/protocol.md`](docs/protocol.md).
+`Chess.Server.Tests` contains the protocol tests (encoding and decoding messages), the connection tests, which start the server on a free local port, and tests of the client networking code in `client/Assets/Scripts/Net/Core/`, which does not use Unity APIs. It also runs a few bot matches for some seconds. The message format is described in [`docs/protocol.md`](docs/protocol.md).
+
+### Stress test
+
+```powershell
+dotnet run --project tools/Chess.Bots -- --matches 50 --minutes 10
+```
+
+Bots play random moves in many matches at once. They sometimes resign, offer a draw, or leave and come back. The program starts a server of its own on a free port, with a temporary database that it deletes at the end, so it does not touch your accounts. Close Unity and other heavy programs first, because it also measures speed.
+
+It prints a line now and then, and `PASS` or `FAIL` with the reasons at the end. It passes if the server logged no errors, no bot got an unexpected message, every match was saved once with the right Elo, both players were told each result, nothing was left behind (matches, connections, queued players, open matches), memory stopped growing (only judged in runs of 10 minutes or more), 99% of the moves were confirmed within 100 ms and none took over a second. About 15 ms of each move is the bots' own waiting between checks for new messages.
+
+The server reports how long the lock that all matches share is waited for and held, as the .NET metrics `chess.matchmaker.lock.wait` and `chess.matchmaker.lock.hold` of the meter `Chess.Server`.
 
 ## Chess.Core
 

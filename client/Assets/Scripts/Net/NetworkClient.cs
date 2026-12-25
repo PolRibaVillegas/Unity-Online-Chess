@@ -49,6 +49,12 @@ namespace ChessClient.Net
         /// </summary>
         public DisconnectCause DisconnectCause { get; private set; }
 
+        /// <summary>
+        /// True while disconnected because the retries ran out. False for a deliberate disconnect, and
+        /// when the server ended things for good. It is set before <see cref="StateChanged"/> is raised.
+        /// </summary>
+        public bool GaveUp { get; private set; }
+
         /// <summary>The latest round trip time, or null until one is measured on this connection.</summary>
         public int? LatencyMs { get; private set; }
 
@@ -100,6 +106,7 @@ namespace ChessClient.Net
         private void StartConnection(ServerConnection connection)
         {
             DisconnectCause = DisconnectCause.Other;
+            GaveUp = false;
             _connection = connection;
             _connection.KeepReconnecting = _keepReconnecting;
             _connection.Start();
@@ -110,6 +117,7 @@ namespace ChessClient.Net
         {
             _token = null;
             DisconnectCause = DisconnectCause.Other;
+            GaveUp = false;
             if (_connection == null) return;
 
             // Its remaining events are dropped with it. The close finishes in the background.
@@ -156,7 +164,11 @@ namespace ChessClient.Net
             {
                 case NetworkEventKind.StateChanged:
                     LogState(next);
-                    if (next.State == ConnectionState.Disconnected) DisconnectCause = next.Cause;
+                    if (next.State == ConnectionState.Disconnected)
+                    {
+                        DisconnectCause = next.Cause;
+                        GaveUp = next.Cause == DisconnectCause.Other;
+                    }
                     if (next.State == ConnectionState.WaitingToReconnect)
                     {
                         Retry = next.Retry;

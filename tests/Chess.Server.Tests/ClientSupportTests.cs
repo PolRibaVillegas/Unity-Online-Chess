@@ -119,12 +119,12 @@ public class ClientSupportTests
         var problems = new List<string>();
         var received = new List<string>();
         var router = new MessageRouter(problems.Add);
-        IDisposable subscription = router.On<EchoPayload>(
-            MessageTypes.EchoReply, (payload, envelope) => received.Add(envelope.Id + ":" + payload.Text));
+        IDisposable subscription = router.On<DrawDeclinedPayload>(
+            MessageTypes.DrawDeclined, (payload, envelope) => received.Add(envelope.Id + ":" + payload.MatchId));
 
-        router.Dispatch(EchoReply("1", "a"));
+        router.Dispatch(Declined("1", "a"));
         subscription.Dispose();
-        router.Dispatch(EchoReply("2", "b"));
+        router.Dispatch(Declined("2", "b"));
 
         Assert.Equal(new[] { "1:a" }, received);
         Assert.Single(problems); // The second message had no handler.
@@ -136,9 +136,9 @@ public class ClientSupportTests
         var problems = new List<string>();
         var router = new MessageRouter(problems.Add);
         bool called = false;
-        router.On<EchoPayload>(MessageTypes.EchoReply, (_, _) => called = true);
+        router.On<DrawDeclinedPayload>(MessageTypes.DrawDeclined, (_, _) => called = true);
 
-        router.Dispatch(new MessageEnvelope(MessageTypes.EchoReply));
+        router.Dispatch(new MessageEnvelope(MessageTypes.DrawDeclined));
 
         Assert.False(called);
         Assert.Single(problems);
@@ -159,9 +159,9 @@ public class ClientSupportTests
         Assert.Contains("broken", Assert.Single(problems));
     }
 
-    private static MessageEnvelope EchoReply(string id, string text)
+    private static MessageEnvelope Declined(string id, string matchId)
     {
-        string json = ProtocolCodec.Encode(MessageTypes.EchoReply, id, new EchoPayload { Text = text });
+        string json = ProtocolCodec.Encode(MessageTypes.DrawDeclined, id, new DrawDeclinedPayload { MatchId = matchId });
         Assert.True(ProtocolCodec.TryDecode(json, out MessageEnvelope envelope, out _));
         return envelope;
     }

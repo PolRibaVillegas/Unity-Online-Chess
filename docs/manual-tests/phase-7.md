@@ -204,7 +204,7 @@ Times are approximate: "60 s" starts when the server notices the disconnection.
 1. Start a match. Stop the server with Ctrl+C.
 2. Expected on both within about 15 seconds: the "Reconnecting..." overlay. "Retry now" starts an attempt at once.
 3. Start the server again with the normal command. Matches live only in memory, so this one is gone.
-4. Expected on both: the main screen, with "The match is no longer available."
+4. Expected on both: the main screen, with "The match is no longer available." Since Phase 9 the text is "The server restarted, so your match was cancelled. Your Elo has not changed."
 
 - [ ] Server restart
 

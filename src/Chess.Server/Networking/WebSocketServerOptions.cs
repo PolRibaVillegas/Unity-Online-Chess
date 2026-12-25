@@ -23,11 +23,24 @@ public sealed class WebSocketServerOptions
     /// <summary>How long to wait for the client to finish a close that the server started.</summary>
     public TimeSpan CloseTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>Messages a client can send at once after a quiet period. A client that sends more is closed.</summary>
+    public int MessageBurst { get; set; } = 40;
+
+    /// <summary>Messages per second a client can keep sending.</summary>
+    public double MessagesPerSecond { get; set; } = 10;
+
+    /// <summary>Open connections, logged in or not. Further ones are refused with HTTP 503.</summary>
+    public int MaxConnections { get; set; } = 1000;
+
     public bool IsValid() =>
         HeartbeatTimeout > TimeSpan.Zero
         && AuthenticationTimeout > TimeSpan.Zero
         && MaxMessageBytes > 0
         && SendQueueCapacity > 0
         && SendTimeout > TimeSpan.Zero
-        && CloseTimeout > TimeSpan.Zero;
+        && CloseTimeout > TimeSpan.Zero
+        && MessageBurst > 0
+        && MessagesPerSecond > 0
+        && double.IsFinite(MessagesPerSecond)
+        && MaxConnections > 0;
 }

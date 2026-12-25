@@ -18,25 +18,58 @@ namespace Chess.Server.Tests;
 /// <summary>The real server on a free local port, so the tests use real sockets.</summary>
 internal sealed class RunningServer : IAsyncDisposable
 {
-    private readonly WebApplication _app;
     private readonly TestDatabase _database;
+    private readonly string[] _args;
+    private readonly Action<IServiceCollection>? _configureServices;
+    private WebApplication _app = null!;
     private readonly Channel<DisconnectReason> _disconnects = Channel.CreateUnbounded<DisconnectReason>();
 
-    private RunningServer(WebApplication app, TestDatabase database)
+    private RunningServer(TestDatabase database, string[] args, Action<IServiceCollection>? configureServices)
     {
-        _app = app;
         _database = database;
+        _args = args;
+        _configureServices = configureServices;
+    }
+
+    private async Task RunAsync(params string[] moreArgs)
+    {
+        WebApplication app = ServerApp.Create(_args.Concat(moreArgs).ToArray(), _configureServices);
+        _app = app;
         Connections = app.Services.GetRequiredService<ConnectionManager>();
         Queue = app.Services.GetRequiredService<MatchmakingQueue>();
         Matchmaker = app.Services.GetRequiredService<Matchmaker>();
         Connections.Disconnected += (_, reason) => _disconnects.Writer.TryWrite(reason);
+        await app.StartAsync();
     }
 
-    public ConnectionManager Connections { get; }
+    /// <summary>Stops the server and starts a new one with the same address and database.</summary>
+    public async Task RestartAsync()
+    {
+        string address = _app.Urls.First();
+        await _app.StopAsync();
+        await _app.DisposeAsync();
 
-    public MatchmakingQueue Queue { get; }
+        // Another test can take the port for a moment.
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await RunAsync("--urls=" + address);
+                return;
+            }
+            catch (IOException) when (attempt < 20)
+            {
+                await _app.DisposeAsync();
+                await Task.Delay(250);
+            }
+        }
+    }
 
-    public Matchmaker Matchmaker { get; }
+    public ConnectionManager Connections { get; private set; } = null!;
+
+    public MatchmakingQueue Queue { get; private set; } = null!;
+
+    public Matchmaker Matchmaker { get; private set; } = null!;
 
     public Uri HttpAddress => new(_app.Urls.First());
 
@@ -44,13 +77,15 @@ internal sealed class RunningServer : IAsyncDisposable
 
     /// <param name="heartbeatTimeout">The default is long, so that it cannot affect unrelated tests.</param>
     /// <param name="authenticationTimeout">Long by default, for the same reason.</param>
+    /// <param name="settings">Other settings, such as "WebSocket:MessageBurst=5".</param>
     public static async Task<RunningServer> StartAsync(
         string heartbeatTimeout = "00:00:30",
         string authenticationTimeout = "00:00:30",
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        params string[] settings)
     {
         var database = new TestDatabase();
-        WebApplication app = ServerApp.Create(new[]
+        var server = new RunningServer(database, new[]
         {
             database.ServerArgument,
             "--urls=http://127.0.0.1:0",
@@ -58,9 +93,8 @@ internal sealed class RunningServer : IAsyncDisposable
             "--WebSocket:AuthenticationTimeout=" + authenticationTimeout,
             "--WebSocket:CloseTimeout=00:00:02",
             "--WebSocket:MaxMessageBytes=8192"
-        }, configureServices);
-        var server = new RunningServer(app, database);
-        await app.StartAsync();
+        }.Concat(settings.Select(setting => "--" + setting)).ToArray(), configureServices);
+        await server.RunAsync();
         return server;
     }
 

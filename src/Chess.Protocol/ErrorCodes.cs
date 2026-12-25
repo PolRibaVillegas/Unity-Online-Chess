@@ -18,6 +18,12 @@ namespace Chess.Protocol
         /// <summary>An authenticated connection cannot send "auth" again.</summary>
         public const string AlreadyAuthenticated = "already_authenticated";
 
+        /// <summary>
+        /// "auth" with another protocol version. The payload has <see cref="Messages.ErrorPayload.ServerVersion"/>,
+        /// and the server closes the connection after it.
+        /// </summary>
+        public const string VersionMismatch = "version_mismatch";
+
         /// <summary>"queue_join" while the player is in a match.</summary>
         public const string AlreadyInMatch = "already_in_match";
 

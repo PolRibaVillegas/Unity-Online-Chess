@@ -17,6 +17,9 @@ public sealed class ClientConnection
     private readonly WebSocketServerOptions _options;
     private readonly ILogger _logger;
     private readonly Channel<string> _outbound;
+    private readonly MessageAllowance _allowance;
+    private int _rejectedMessages;
+    private volatile string? _matchId;
 
     // Cancelled when the client has been silent too long, or has not finished a close in time.
     private readonly CancellationTokenSource _deadline = new();
@@ -39,10 +42,46 @@ public sealed class ClientConnection
         _logger = logger;
         _outbound = Channel.CreateBounded<string>(
             new BoundedChannelOptions(_options.SendQueueCapacity) { SingleReader = true });
+        _allowance = new MessageAllowance(TimeProvider.System, _options.MessageBurst, _options.MessagesPerSecond);
     }
 
     /// <summary>Identifies the connection in logs.</summary>
     public string Id { get; }
+
+    /// <summary>
+    /// The match this connection plays, or was playing when it ended, for the logs. Null outside a match.
+    /// Only the matchmaker sets it.
+    /// </summary>
+    public string? MatchId
+    {
+        get => _matchId;
+        set => _matchId = value;
+    }
+
+    /// <summary>
+    /// The connection in a log line, such as "3", or "3 (match ...)" during a match, so that a search
+    /// for the match id also finds what happened to its players' connections.
+    /// </summary>
+    public string LogName => MatchId is { } matchId ? $"{Id} (match {matchId})" : Id;
+
+    /// <summary>
+    /// The most pieces one message may arrive in. Only complete messages are counted against the
+    /// allowance, so without this a client could send empty fragments without end.
+    /// </summary>
+    public const int MaxFragments = 64;
+
+    /// <summary>Rejected messages that are logged one by one. The rest only show at the Debug level.</summary>
+    public const int LoggedRejections = 5;
+
+    /// <summary>Messages from this client that the server rejected so far.</summary>
+    public int RejectedMessages => Volatile.Read(ref _rejectedMessages);
+
+    /// <summary>
+    /// Counts a rejected message. Returns the level to log it at, so that a client which sends
+    /// nothing else cannot fill the log.
+    /// </summary>
+    public LogLevel CountRejection(LogLevel level) =>
+        Interlocked.Increment(ref _rejectedMessages) <= LoggedRejections ? level : LogLevel.Debug;
 
     /// <summary>
     /// Raised once, as soon as the connection starts closing or its receiving ends, whatever the cause. It runs on the thread
@@ -170,7 +209,7 @@ public sealed class ClientConnection
         catch (Exception exception)
         {
             // A failing handler must not stop the close.
-            _logger.LogError(exception, "A handler of Closing failed.");
+            _logger.LogError(exception, "Client {Client}: a handler of Closing failed.", LogName);
         }
     }
 
@@ -197,7 +236,16 @@ public sealed class ClientConnection
 
             // Lets the send loop drain the queue, answer the close, and end.
             _outbound.Writer.TryComplete();
-            await sending;
+            try
+            {
+                await sending.WaitAsync(_options.CloseTimeout);
+            }
+            catch (TimeoutException)
+            {
+                // A client that reads slowly must not keep its place after leaving.
+                _socket.Abort();
+                await sending;
+            }
 
             lock (_gate)
             {
@@ -235,6 +283,7 @@ public sealed class ClientConnection
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_deadline.Token, aborted);
         var buffer = new byte[4096];
         using var message = new MemoryStream();
+        int fragments = 0;
 
         RestartHeartbeatTimeout();
         try
@@ -269,10 +318,22 @@ public sealed class ClientConnection
                 }
 
                 message.Write(buffer, 0, result.Count);
-                if (!result.EndOfMessage) continue;
+                if (!result.EndOfMessage)
+                {
+                    if (++fragments >= MaxFragments) CloseForTooManyMessages();
+                    continue;
+                }
+
+                fragments = 0;
 
                 // Only a complete message counts, so trickling fragments cannot keep a connection open.
                 RestartHeartbeatTimeout();
+
+                if (!_allowance.TryTake())
+                {
+                    CloseForTooManyMessages();
+                    continue;
+                }
 
                 // .NET has already checked that a text message is valid UTF-8.
                 string text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
@@ -299,7 +360,7 @@ public sealed class ClientConnection
             }
             else
             {
-                _logger.LogDebug(exception, "Receiving failed.");
+                _logger.LogDebug(exception, "Client {Client}: receiving failed.", LogName);
                 SetReason(brokeRules ? DisconnectReason.ProtocolViolation : DisconnectReason.ConnectionLost);
             }
 
@@ -308,6 +369,10 @@ public sealed class ClientConnection
             if (!brokeRules) _socket.Abort();
         }
     }
+
+    private void CloseForTooManyMessages() =>
+        Close(DisconnectReason.TooManyMessages,
+            (WebSocketCloseStatus)SocketCloseCodes.TooManyMessages, "Too many messages.");
 
     private async Task SendLoopAsync()
     {
@@ -339,7 +404,7 @@ public sealed class ClientConnection
         catch (Exception exception) when (exception is OperationCanceledException or WebSocketException
             or IOException or ObjectDisposedException)
         {
-            _logger.LogDebug(exception, "Sending failed.");
+            _logger.LogDebug(exception, "Client {Client}: sending failed.", LogName);
             SetReason(DisconnectReason.ConnectionLost);
             _socket.Abort();
         }

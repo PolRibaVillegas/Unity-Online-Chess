@@ -21,7 +21,8 @@ internal sealed class DatabaseInitializer : IHostedService
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
 
         await using AsyncServiceScope scope = _services.CreateAsyncScope();
-        var database = scope.ServiceProvider.GetRequiredService<ChessDbContext>().Database;
+        var db = scope.ServiceProvider.GetRequiredService<ChessDbContext>();
+        var database = db.Database;
 
         string[] pending = (await database.GetPendingMigrationsAsync(cancellationToken)).ToArray();
         await database.MigrateAsync(cancellationToken);
@@ -29,6 +30,8 @@ internal sealed class DatabaseInitializer : IHostedService
         _logger.LogInformation(
             "Database ready. Migrations applied now: {Migrations}",
             pending.Length == 0 ? "none" : string.Join(", ", pending));
+
+        await _services.GetRequiredService<OpenMatchStore>().LoadAbandonedAsync(db, cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

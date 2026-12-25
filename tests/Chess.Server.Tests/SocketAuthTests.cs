@@ -25,8 +25,8 @@ public class SocketAuthTests
         Assert.Equal("PolR", user.Username);
         Assert.Equal(1200, user.Elo);
 
-        await client.SendTextAsync(ProtocolCodec.Encode(MessageTypes.Echo, "8", new EchoPayload { Text = "hi" }));
-        Assert.Equal(MessageTypes.EchoReply, (await client.ReceiveMessageAsync()).Type);
+        await client.SendTextAsync(ProtocolCodec.Encode(MessageTypes.QueueLeave, "8"));
+        Assert.Equal(MessageTypes.QueueStatus, (await client.ReceiveMessageAsync()).Type);
     }
 
     [Theory]
@@ -56,7 +56,7 @@ public class SocketAuthTests
     }
 
     [Theory]
-    [InlineData("""{"type":"echo","id":"3","payload":{"text":"hi"}}""")]
+    [InlineData("""{"type":"queue_join","id":"3"}""")]
     [InlineData("""{"type":"dance","id":"3"}""")]
     public async Task BeforeAuthentication_OtherMessagesAreRefused(string message)
     {
@@ -83,16 +83,41 @@ public class SocketAuthTests
         await client.AssertAnswersPingAsync();
     }
 
-    [Fact]
-    public async Task OtherProtocolVersion_IsStillAccepted()
+    [Theory]
+    [InlineData(ProtocolInfo.Version - 1)]
+    [InlineData(ProtocolInfo.Version + 1)]
+    [InlineData(int.MinValue)]
+    public async Task OtherProtocolVersion_IsRefusedWithTheServersVersion(int version)
     {
         await using var server = await RunningServer.StartAsync();
         string token = await server.CreateSessionAsync();
         using var client = await server.ConnectAsync();
 
-        await client.SendAuthAsync(token, version: ProtocolInfo.Version + 1);
+        await client.SendAuthAsync(token, "7", version);
 
-        Assert.Equal(MessageTypes.AuthOk, (await client.ReceiveMessageAsync()).Type);
+        MessageEnvelope reply = await client.ReceiveMessageAsync();
+        Assert.Equal(MessageTypes.Error, reply.Type);
+        Assert.Equal("7", reply.Id);
+        Assert.True(ProtocolCodec.TryReadPayload(reply, out ErrorPayload error));
+        Assert.Equal(ErrorCodes.VersionMismatch, error.Code);
+        Assert.Equal(ProtocolInfo.Version, error.ServerVersion);
+        Assert.Equal(Code(SocketCloseCodes.VersionMismatch), await client.ReceiveCloseAsync());
+        Assert.Equal(DisconnectReason.VersionMismatch, await server.NextDisconnectAsync());
+    }
+
+    [Fact]
+    public async Task RefusedVersion_LeavesTheAccountsOpenConnectionAndSessionAlone()
+    {
+        await using var server = await RunningServer.StartAsync();
+        string token = await server.CreateSessionAsync();
+        using var open = await server.ConnectAuthenticatedAsync(token);
+        using var old = await server.ConnectAsync();
+
+        await old.SendAuthAsync(token, version: ProtocolInfo.Version - 1);
+
+        await AssertErrorAsync(old, "a1", ErrorCodes.VersionMismatch);
+        await open.AssertAnswersPingAsync();
+        using var updated = await server.ConnectAuthenticatedAsync(token);
     }
 
     [Fact]

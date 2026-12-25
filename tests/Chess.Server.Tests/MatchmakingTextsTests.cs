@@ -65,6 +65,8 @@ public class MatchmakingTextsTests
     [Theory]
     [InlineData(MatchEndCause.ConnectionLost, "Connection lost during the match.")]
     [InlineData(MatchEndCause.NoLongerAvailable, "The match is no longer available.")]
+    [InlineData(MatchEndCause.ServerRestarted,
+        "The server restarted, so your match was cancelled. Your Elo has not changed.")]
     public void MatchEnded_ExplainsTheCause(MatchEndCause cause, string expected) =>
         Assert.Equal(expected, MatchmakingTexts.MatchEnded(cause));
 

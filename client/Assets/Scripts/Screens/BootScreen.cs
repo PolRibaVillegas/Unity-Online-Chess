@@ -30,7 +30,7 @@ namespace ChessClient.Screens
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
             var center = new Vector2(0.5f, 0.5f);
             _status = UiFactory.CreateLabel(
-                canvas, "Logging in...", 40f, center, new Vector2(0f, 100f), new Vector2(1400f, 120f));
+                canvas, ConnectionTexts.LoggingIn, 40f, center, new Vector2(0f, 100f), new Vector2(1400f, 120f));
             _retry = UiFactory.CreateButton(
                 canvas, "Retry now", center, new Vector2(-180f, -50f), app.Network.Reconnect);
             _retry.interactable = false;
@@ -50,22 +50,8 @@ namespace ChessClient.Screens
             // The labels can already be gone while the game is closing.
             if (_status == null) return;
 
-            switch (state)
-            {
-                case ConnectionState.WaitingToReconnect:
-                    _status.text = "Could not log in yet. Trying again...";
-                    break;
-
-                // After the retries ran out. A refused login leaves this screen right away.
-                case ConnectionState.Disconnected:
-                    _status.text = "Could not log in to the server. Your saved login was kept.";
-                    break;
-
-                default:
-                    _status.text = "Logging in...";
-                    break;
-            }
-
+            // A refused login leaves this screen right away, and a refused version covers it.
+            _status.text = ConnectionTexts.Start(state, _network.GaveUp);
             _retry.interactable =
                 state == ConnectionState.Disconnected || state == ConnectionState.WaitingToReconnect;
         }

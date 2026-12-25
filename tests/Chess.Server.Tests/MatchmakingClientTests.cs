@@ -95,6 +95,9 @@ public class MatchmakingClientTests
             return LastId;
         }
 
+        public void Abandoned(string matchId = "m1") =>
+            Receive(MessageTypes.MatchAbandoned, null, new MatchAbandonedPayload { MatchId = matchId });
+
         public void Error(string id, string code) =>
             Receive(MessageTypes.Error, id, new ErrorPayload { Code = code, Message = "text" });
 
@@ -381,6 +384,58 @@ public class MatchmakingClientTests
         Assert.Equal(MatchEndCause.NoLongerAvailable, Assert.Single(h.Ended));
         Assert.False(h.Client.IsReconnecting);
         Assert.True(h.Client.CanSearch);
+    }
+
+    [Fact]
+    public void AnAbandonedMatchAfterReconnecting_EndsItOnceWithThatCause()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        string requestId = h.Reconnect();
+
+        h.Abandoned();
+        h.Error(requestId, ErrorCodes.NoMatch);
+
+        Assert.Equal(MatchEndCause.ServerRestarted, Assert.Single(h.Ended));
+        Assert.Equal(MatchmakingState.Idle, h.Client.State);
+        Assert.True(h.Client.CanSearch);
+        Assert.Empty(h.Problems);
+    }
+
+    [Fact]
+    public void AnAbandonedMatchThisClientWasNotFollowing_IsReportedToo()
+    {
+        var h = new Harness();
+
+        h.Abandoned("before");
+
+        Assert.Equal(MatchEndCause.ServerRestarted, Assert.Single(h.Ended));
+        Assert.True(h.Client.CanSearch);
+    }
+
+    [Fact]
+    public void AnAbandonedMatchWhoseResultWasShown_IsIgnored()
+    {
+        var h = new Harness();
+        h.StartMatch();
+        h.GameOver(rated: false);
+
+        h.Abandoned();
+
+        Assert.Empty(h.Ended);
+    }
+
+    [Fact]
+    public void AnotherAbandonedMatch_DoesNotEndTheCurrentOne()
+    {
+        var h = new Harness();
+        h.StartMatch();
+
+        h.Abandoned("other");
+
+        Assert.Equal(MatchmakingState.InMatch, h.Client.State);
+        Assert.Empty(h.Ended);
+        Assert.Single(h.Problems);
     }
 
     [Fact]

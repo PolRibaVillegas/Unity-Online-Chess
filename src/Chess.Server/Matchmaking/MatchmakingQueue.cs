@@ -58,7 +58,7 @@ public sealed class MatchmakingQueue
             }
 
             _waiting.Add(connection);
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "User {UserId} joined the queue. Waiting: {Count}", userId, _waiting.Count);
             return true;
         }
@@ -84,7 +84,7 @@ public sealed class MatchmakingQueue
             first = _waiting[0];
             second = _waiting[1];
             _waiting.RemoveRange(0, 2);
-            _logger.LogInformation("Two players left the queue to be paired. Waiting: {Count}", _waiting.Count);
+            _logger.LogDebug("Two players left the queue to be paired. Waiting: {Count}", _waiting.Count);
             return true;
         }
     }
@@ -102,7 +102,7 @@ public sealed class MatchmakingQueue
             }
 
             _waiting.RemoveAt(index);
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "User {UserId} left the queue. Waiting: {Count}", connection.User?.UserId, _waiting.Count);
             return true;
         }

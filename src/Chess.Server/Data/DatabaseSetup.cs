@@ -16,9 +16,14 @@ public static class DatabaseSetup
         services.AddDbContext<ChessDbContext>((provider, builder) =>
             builder.UseSqlite(ConnectionString(FullPath(provider))));
 
+        services.AddSingleton<OpenMatchStore>();
+
         // A hosted service runs after the settings are validated and before the server accepts
         // requests. The dotnet-ef tool builds the app without starting it, so it does not run then.
         services.AddHostedService<DatabaseInitializer>();
+
+        // After it, because hosted services start in this order and the cleanup needs the tables.
+        services.AddHostedService<DatabaseCleanup>();
 
         return services;
     }

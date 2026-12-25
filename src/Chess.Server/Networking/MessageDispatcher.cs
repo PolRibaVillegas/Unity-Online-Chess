@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Matchmaking;
@@ -19,7 +20,26 @@ public sealed class MessageDispatcher
         _logger = logger;
     }
 
+    /// <summary>
+    /// Handles one message. If the server itself fails, only this client is affected: its connection
+    /// closes with 1011, and it can connect again.
+    /// </summary>
     public async Task HandleAsync(ClientConnection connection, string text, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await DispatchAsync(connection, text, cancellationToken);
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(exception, "Client {Client}: handling a message failed.", connection.LogName);
+            connection.Close(DisconnectReason.ServerError,
+                WebSocketCloseStatus.InternalServerError, "The server could not handle a message.");
+        }
+    }
+
+    private async Task DispatchAsync(ClientConnection connection, string text, CancellationToken cancellationToken)
     {
         if (!ProtocolCodec.TryDecode(text, out MessageEnvelope envelope, out string error))
         {
@@ -27,7 +47,7 @@ public sealed class MessageDispatcher
             return;
         }
 
-        _logger.LogDebug("Received {MessageType}.", envelope.Type);
+        _logger.LogDebug("Client {Client}: received {MessageType}.", connection.LogName, envelope.Type);
 
         // The only two types that need no authentication.
         if (envelope.Type == MessageTypes.Ping)
@@ -64,18 +84,6 @@ public sealed class MessageDispatcher
 
         switch (envelope.Type)
         {
-            case MessageTypes.Echo:
-                if (ProtocolCodec.TryReadPayload(envelope, out EchoPayload echo))
-                {
-                    connection.Send(ProtocolCodec.Encode(MessageTypes.EchoReply, envelope.Id, echo));
-                }
-                else
-                {
-                    SendError(connection, envelope.Id, ErrorCodes.InvalidPayload, "echo needs a \"text\" string.");
-                }
-
-                break;
-
             case MessageTypes.QueueJoin:
                 // Any payload is ignored. A repeated join keeps the place and answers with the same status.
                 if (_matchmaker.Join(connection, envelope.Id) == JoinOutcome.AlreadyInMatch)
@@ -156,7 +164,8 @@ public sealed class MessageDispatcher
 
     private void SendError(ClientConnection connection, string? id, string code, string message)
     {
-        _logger.LogWarning("Rejected a message: {ErrorCode}.", code);
+        _logger.Log(connection.CountRejection(LogLevel.Warning),
+            "Client {Client}: rejected a message: {ErrorCode}.", connection.LogName, code);
         connection.Send(ProtocolCodec.Encode(
             MessageTypes.Error, id, new ErrorPayload { Code = code, Message = message }));
     }

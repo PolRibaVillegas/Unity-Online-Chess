@@ -1,7 +1,10 @@
+using System.Diagnostics.Metrics;
+using System.Net.WebSockets;
 using Chess.Core;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Auth;
+using Chess.Server.Data;
 using Chess.Server.Networking;
 using Chess.Server.Rating;
 
@@ -55,7 +58,7 @@ public sealed class Matchmaker
     /// <summary>How long both players can be offline at once before the game is a draw.</summary>
     public static readonly TimeSpan BothOfflineLimit = TimeSpan.FromSeconds(30);
 
-    private readonly object _lock = new();
+    private readonly TimedLock _lock;
 
     // Both players of each match, by account.
     private readonly Dictionary<int, MatchRoom> _rooms = new();
@@ -70,15 +73,18 @@ public sealed class Matchmaker
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
     private readonly MatchRecorder _recorder;
+    private readonly OpenMatchStore _openMatches;
     private readonly TimeProvider _time;
     private readonly ILogger<Matchmaker> _logger;
     private bool _stopping;
 
     public Matchmaker(
         MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, MatchRecorder recorder,
-        TimeProvider time, ILogger<Matchmaker> logger)
+        OpenMatchStore openMatches, TimeProvider time, IMeterFactory meters, ILogger<Matchmaker> logger)
     {
+        _lock = new TimedLock(meters);
         _recorder = recorder;
+        _openMatches = openMatches;
         _time = time;
         _queue = queue;
         _random = random;
@@ -113,7 +119,7 @@ public sealed class Matchmaker
     {
         get
         {
-            lock (_lock)
+            using (_lock.Enter())
             {
                 return _rooms.Count / 2;
             }
@@ -126,7 +132,7 @@ public sealed class Matchmaker
     /// </summary>
     public JoinOutcome Join(ClientConnection connection, string? requestId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (connection.User is { } user && _rooms.TryGetValue(user.UserId, out MatchRoom? room) && !EndIfDue(room))
             {
@@ -150,7 +156,7 @@ public sealed class Matchmaker
     /// </summary>
     public void LeaveQueue(ClientConnection connection, string? requestId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             _queue.Remove(connection);
             SendQueueStatus(connection, requestId, false);
@@ -166,7 +172,7 @@ public sealed class Matchmaker
     /// </summary>
     public bool Move(ClientConnection connection, string? requestId, MovePayload move)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (!TryGetPlayer(connection, move.MatchId, out MatchRoom? room, out Seat? seat))
             {
@@ -225,7 +231,7 @@ public sealed class Matchmaker
     /// </summary>
     public bool SendState(ClientConnection connection, string? requestId, string matchId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (!TryGetPlayer(connection, matchId, out MatchRoom? room, out Seat? seat) || EndIfDue(room))
             {
@@ -245,7 +251,7 @@ public sealed class Matchmaker
     /// <param name="type">One of those four message types.</param>
     public ActionOutcome Act(ClientConnection connection, string? requestId, string type, string matchId)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (!TryGetPlayer(connection, matchId, out MatchRoom? room, out Seat? seat) || EndIfDue(room))
             {
@@ -300,7 +306,7 @@ public sealed class Matchmaker
     /// </summary>
     public void ClaimSeat(ClientConnection connection)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (_stopping || connection.IsClosing || connection.User is not { } user
                 || !_rooms.TryGetValue(user.UserId, out MatchRoom? room))
@@ -317,6 +323,7 @@ public sealed class Matchmaker
             bool handover = seat.Connection != null;
             seat.Connection = connection;
             seat.Ready = false;
+            connection.MatchId = room.Match.Id;
             _logger.LogInformation(
                 handover
                     ? "Match {MatchId}: a newer connection of user {UserId} takes over the seat."
@@ -337,7 +344,7 @@ public sealed class Matchmaker
     /// <param name="replacing">True if this login closed an older connection of the account.</param>
     public void Resume(ClientConnection connection, bool replacing = false)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             if (_stopping || connection.User is not { } user)
             {
@@ -395,6 +402,7 @@ public sealed class Matchmaker
         {
             seat.Connection = connection;
             seat.Ready = false;
+            connection.MatchId = room.Match.Id;
             _logger.LogInformation(
                 "Match {MatchId}: user {UserId} is back.", room.Match.Id, user.UserId);
         }
@@ -411,11 +419,12 @@ public sealed class Matchmaker
     /// <summary>
     /// Called when the server starts to stop, before the connections are closed. From then on a
     /// connection that ends drops its match without telling the opponent, because the opponent's
-    /// connection is closing too and its client must see the lost connection.
+    /// connection is closing too and its client must see the lost connection. The match stays among the
+    /// open ones in the database, so both players are told after the next start.
     /// </summary>
     public void BeginShutdown()
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             _stopping = true;
         }
@@ -429,7 +438,7 @@ public sealed class Matchmaker
     /// </summary>
     public void ConnectionEnded(ClientConnection connection)
     {
-        lock (_lock)
+        using (_lock.Enter())
         {
             _queue.Remove(connection);
 
@@ -722,7 +731,7 @@ public sealed class Matchmaker
         catch (Exception exception)
         {
             // A failing handler must not stop the players from being told.
-            _logger.LogError(exception, "A handler of ResultDecided failed.");
+            _logger.LogError(exception, "Match {MatchId}: a handler of ResultDecided failed.", over.MatchId);
         }
     }
 
@@ -761,7 +770,7 @@ public sealed class Matchmaker
     {
         try
         {
-            lock (_lock)
+            using (_lock.Enter())
             {
                 // The timer can fire just after the match ended, or after something restarted it.
                 if (_stopping || room.Ended)
@@ -785,7 +794,9 @@ public sealed class Matchmaker
     // Called with the lock held.
     private void Reject(MatchRoom room, Seat sender, string? requestId, MoveVerdict verdict)
     {
-        _logger.LogInformation("Match {MatchId}: a move was rejected ({Verdict}).", room.Match.Id, verdict);
+        _logger.Log(
+            sender.Connection?.CountRejection(LogLevel.Information) ?? LogLevel.Information,
+            "Match {MatchId}: a move was rejected ({Verdict}).", room.Match.Id, verdict);
 
         string reason = verdict == MoveVerdict.NotYourTurn
             ? MoveRejectReasons.NotYourTurn
@@ -801,28 +812,57 @@ public sealed class Matchmaker
         // Each join adds one player, so one pair at most, but a loop costs nothing and cannot miss one.
         while (_queue.TryTakePair(out ClientConnection? first, out ClientConnection? second))
         {
-            bool firstIsWhite = _random.FirstPlayerIsWhite();
-            ClientConnection white = firstIsWhite ? first! : second!;
-            ClientConnection black = firstIsWhite ? second! : first!;
-            var room = new MatchRoom(
-                new Match(Guid.NewGuid().ToString("N"), _settings.StartFen, _time, _settings.InitialSeconds),
-                new Seat(PlayerColor.White, white.User!, white),
-                new Seat(PlayerColor.Black, black.User!, black));
+            string id = Guid.NewGuid().ToString("N");
+            MatchRoom? room = null;
+            try
+            {
+                room = StartMatch(id, first!, second!);
+                Introduce(room, room.White, resumed: false);
+                Introduce(room, room.Black, resumed: false);
+            }
+            catch (Exception exception)
+            {
+                // Both have left the queue, so neither may stay connected and believe they are searching.
+                // The clients connect again on their own. No match may be left behind either.
+                _logger.LogError(exception, "Match {MatchId}: its two players could not be paired.", id);
+                if (room is { Ended: false }) End(room);
+                _openMatches.Forget(id);
 
-            _rooms[room.White.UserId] = room;
-            _rooms[room.Black.UserId] = room;
-            _logger.LogInformation(
-                "Match {MatchId} started: {White} (white) against {Black} (black). Matches: {Count}",
-                room.Match.Id, room.White.Username, room.Black.Username, _rooms.Count / 2);
-
-            room.Timer = _time.CreateTimer(
-                _ => OnTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            Schedule(room);
-
-            // A send that fails takes that player offline at once, with a running disconnect timer.
-            Introduce(room, room.White, resumed: false);
-            Introduce(room, room.Black, resumed: false);
+                foreach (ClientConnection player in new[] { first!, second! })
+                {
+                    player.Close(DisconnectReason.ServerError,
+                        WebSocketCloseStatus.InternalServerError, "The server could not start the match.");
+                }
+            }
         }
+    }
+
+    // Called with the lock held. Creates the match and starts its clock. Nobody has been told yet.
+    private MatchRoom StartMatch(string id, ClientConnection first, ClientConnection second)
+    {
+        bool firstIsWhite = _random.FirstPlayerIsWhite();
+        ClientConnection white = firstIsWhite ? first : second;
+        ClientConnection black = firstIsWhite ? second : first;
+
+        // Before the clock starts, because it waits for the database.
+        _openMatches.Open(id, white.User!.UserId, black.User!.UserId, _time.GetUtcNow());
+        var room = new MatchRoom(
+            new Match(id, _settings.StartFen, _time, _settings.InitialSeconds),
+            new Seat(PlayerColor.White, white.User!, white),
+            new Seat(PlayerColor.Black, black.User!, black));
+        room.Timer = _time.CreateTimer(
+            _ => OnTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        Schedule(room);
+
+        // Last, so that a failure above leaves nothing behind in memory. The caller forgets the open match.
+        _rooms[room.White.UserId] = room;
+        _rooms[room.Black.UserId] = room;
+        white.MatchId = id;
+        black.MatchId = id;
+        _logger.LogInformation(
+            "Match {MatchId} started: {White} (white) against {Black} (black). Matches: {Count}",
+            room.Match.Id, room.White.Username, room.Black.Username, _rooms.Count / 2);
+        return room;
     }
 
     // Called with the lock held.
@@ -832,6 +872,12 @@ public sealed class Matchmaker
         room.Timer?.Dispose();
         _rooms.Remove(room.White.UserId);
         _rooms.Remove(room.Black.UserId);
+        foreach (Seat seat in room.Seats)
+        {
+            // A connection that is ending keeps it, so its last log lines still name the match.
+            if (!_stopping && seat.Connection is { IsClosing: false } connection) connection.MatchId = null;
+        }
+
         _logger.LogInformation("Match {MatchId} ended. Matches: {Count}", room.Match.Id, _rooms.Count / 2);
     }
 

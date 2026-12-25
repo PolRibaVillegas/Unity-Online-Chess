@@ -18,6 +18,10 @@ public sealed class ConnectionManager
     private volatile bool _stopping;
     private long _lastId;
 
+    // Counted from the moment a request arrives, so many at once cannot pass the limit together.
+    private int _open;
+    private int _reportedFull;
+
     public ConnectionManager(
         MessageDispatcher dispatcher,
         AccountConnections accounts,
@@ -47,6 +51,33 @@ public sealed class ConnectionManager
             return;
         }
 
+        int limit = _options.Value.MaxConnections;
+        try
+        {
+            if (Interlocked.Increment(ref _open) > limit)
+            {
+                // Once each time it fills up, so that refused clients cannot fill the log.
+                if (Interlocked.Exchange(ref _reportedFull, 1) == 0)
+                {
+                    _logger.LogWarning("The limit of {Limit} connections is reached. New ones are refused.", limit);
+                }
+
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                await context.Response.WriteAsync("The server is full.");
+                return;
+            }
+
+            Volatile.Write(ref _reportedFull, 0);
+            await ServeAsync(context);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _open);
+        }
+    }
+
+    private async Task ServeAsync(HttpContext context)
+    {
         using WebSocket socket = await context.WebSockets.AcceptWebSocketAsync();
 
         // A counter: short in the logs, and unique while the server runs.
@@ -77,9 +108,16 @@ public sealed class ConnectionManager
             _matchmaker.ConnectionEnded(connection);
             _accounts.Remove(connection);
             _connections.TryRemove(id, out _);
+            if (connection.RejectedMessages > 0)
+            {
+                _logger.LogWarning(
+                    "Client {Client} had {Count} rejected messages in total.",
+                    connection.LogName, connection.RejectedMessages);
+            }
+
             _logger.LogInformation(
-                "Client {ConnectionId} disconnected: {Reason}. Open connections: {Count}",
-                id, reason, Count);
+                "Client {Client} disconnected: {Reason}. Open connections: {Count}",
+                connection.LogName, reason, Count);
             Disconnected?.Invoke(id, reason);
         }
     }

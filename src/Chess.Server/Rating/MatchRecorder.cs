@@ -8,8 +8,8 @@ namespace Chess.Server.Rating;
 public sealed record RatingChange(int WhiteEloBefore, int WhiteEloAfter, int BlackEloBefore, int BlackEloAfter);
 
 /// <summary>
-/// Rates a finished match and saves it. The match and both new ratings are written by one
-/// SaveChanges call, which is one transaction: either all of it is saved, or nothing is.
+/// Rates a finished match and saves it. The match, both new ratings and the removal from the open
+/// matches are written by one SaveChanges call, which is one transaction: either all of it is saved, or nothing is.
 /// </summary>
 public sealed class MatchRecorder
 {
@@ -17,11 +17,13 @@ public sealed class MatchRecorder
     public static readonly TimeSpan SaveTimeout = TimeSpan.FromSeconds(2);
 
     private readonly IServiceScopeFactory _scopes;
+    private readonly OpenMatchStore _openMatches;
     private readonly ILogger<MatchRecorder> _logger;
 
-    public MatchRecorder(IServiceScopeFactory scopes, ILogger<MatchRecorder> logger)
+    public MatchRecorder(IServiceScopeFactory scopes, OpenMatchStore openMatches, ILogger<MatchRecorder> logger)
     {
         _scopes = scopes;
+        _openMatches = openMatches;
         _logger = logger;
     }
 
@@ -35,6 +37,15 @@ public sealed class MatchRecorder
     /// in one match at a time, and only the end of a match changes a rating.
     /// </remarks>
     public RatingChange? Record(FinishedMatch match)
+    {
+        RatingChange? change = Save(match);
+
+        // The players know the result, so after a restart they must not be told that the match was cut off.
+        if (change == null) _openMatches.Forget(match.MatchId);
+        return change;
+    }
+
+    private RatingChange? Save(FinishedMatch match)
     {
         try
         {
@@ -69,6 +80,8 @@ public sealed class MatchRecorder
 
             db.Matches.Add(new MatchRecord(
                 match, change.WhiteEloBefore, change.BlackEloBefore, change.WhiteEloAfter, change.BlackEloAfter));
+            // In the same transaction: a match is either open or saved. There is no row if adding it failed.
+            if (db.OpenMatches.Find(match.MatchId) is { } open) db.OpenMatches.Remove(open);
             white.Elo = change.WhiteEloAfter;
             black.Elo = change.BlackEloAfter;
             db.SaveChanges();
