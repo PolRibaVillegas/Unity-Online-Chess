@@ -306,9 +306,9 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 
 **Steps**
 1. Server protection: real player address behind the tunnel, 20 connections per address (IPv6 by /64 block), 10 seconds between the starts of two matches of one account. Built.
-2. Client: server address in `server.txt` (then `localhost`; `-server` wins), `https` and `wss`, company "Themed", product "Unity Online Chess", version 0.10.0. Built; not yet tested over a real tunnel.
+2. Client: server address in `server.txt` (then `localhost`; `-server` wins), `https` and `wss`, company "Themed", product "Unity Online Chess", version 0.10.0. Built.
 3. Email sender: Gmail through .NET's own mail client, chosen with `--Email:Sender=Gmail`, credentials in environment variables, at most 100 codes in 24 hours. Built; a real email arrived on 26 December 2026.
-4. Tunnel test with a build.
+4. Tunnel test with a build: Cloudflare Quick Tunnel, and a `public` launch profile (outside development, real emails). A script logged in and played a rated match through a real tunnel, and the server saw the real address, not a forged one. Not yet tested with a build.
 5. Release: zip, checklist and the final test with a friend.
 
 ### Phase 11: Optional extras (only after the first final version)

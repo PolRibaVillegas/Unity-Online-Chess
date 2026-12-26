@@ -149,6 +149,26 @@ To make a Windows build, choose `client/Builds/` as the output folder, which Git
 
 To play from another machine on the same network, start the server with `dotnet run --project src/Chess.Server -- --urls=http://0.0.0.0:5260`, and give the build the address `<server's IPv4 address>:5260`, as described below. The Phase 7 checklist, [`docs/manual-tests/phase-7.md`](docs/manual-tests/phase-7.md), has the full steps.
 
+### Play over the internet
+
+A free Cloudflare Quick Tunnel gives the server on your PC a temporary public `https` address. It needs `cloudflared` (`winget install --id Cloudflare.cloudflared --exact`) and the two email variables from "Real emails". Use two PowerShell windows, opened from the Start menu, and leave both open while people play.
+
+1. In the repository folder, start the server. The `public` profile sends real emails and runs outside development, so visitors never see internal error details:
+
+   ```powershell
+   dotnet run --project src/Chess.Server --launch-profile public
+   ```
+
+2. In the second window, start the tunnel:
+
+   ```powershell
+   cloudflared tunnel --url http://localhost:5260
+   ```
+
+3. Copy the address it prints, `https://<some-words>.trycloudflare.com`, into the `server.txt` of every player's build (next section).
+
+The address changes every time the tunnel starts, so players then need the new one and must log in again. Restarting only the server keeps it. Anyone who has the address can reach the server, and Cloudflare does not guarantee that the tunnel stays up. Ctrl+C in the tunnel's window closes it.
+
 ### Server address of the client
 
 A build looks for the server in this order:
