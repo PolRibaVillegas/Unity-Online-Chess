@@ -33,7 +33,11 @@ internal sealed class RunningServer : IAsyncDisposable
 
     private async Task RunAsync(params string[] moreArgs)
     {
-        WebApplication app = ServerApp.Create(_args.Concat(moreArgs).ToArray(), _configureServices);
+        WebApplication app = ServerApp.Create(_args.Concat(moreArgs).ToArray(), services =>
+        {
+            RecordingEmailSender.Use(services);
+            _configureServices?.Invoke(services);
+        });
         _app = app;
         Connections = app.Services.GetRequiredService<ConnectionManager>();
         Queue = app.Services.GetRequiredService<MatchmakingQueue>();

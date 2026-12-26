@@ -11,6 +11,9 @@ namespace Chess.Server.Auth;
 /// <summary>The HTTP side of login: reading requests, rate limits and status codes.</summary>
 public static class AuthEndpoints
 {
+    // The key of the limit for the whole server.
+    private const string AllCodes = "code-all";
+
     private const int MaxBodyBytes = 4 * 1024;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
@@ -23,7 +26,8 @@ public static class AuthEndpoints
     }
 
     private static async Task<IResult> RequestCodeAsync(
-        HttpContext context, AuthService auth, RequestLimiter limiter, IOptions<AuthOptions> options)
+        HttpContext context, AuthService auth, RequestLimiter limiter, IOptions<AuthOptions> options,
+        ILogger<AuthService> logger)
     {
         RequestCodeBody? body = await ReadBodyAsync<RequestCodeBody>(context.Request);
         if (body == null)
@@ -41,15 +45,38 @@ public static class AuthEndpoints
         TimeSpan hour = TimeSpan.FromHours(1);
         if (!limiter.TryAcquire(
                 out TimeSpan retryAfter,
+                out string? refusedBy,
+                new RequestLimit(AllCodes, limits.MaxCodeRequestsPerDay, TimeSpan.FromDays(1)),
                 new RequestLimit("code-email:" + email, 1, limits.CodeRequestCooldownPerEmail),
                 new RequestLimit("code-email-hour:" + email, limits.MaxCodeRequestsPerEmailPerHour, hour),
                 new RequestLimit("code-ip:" + LimitKey(context), limits.MaxCodeRequestsPerIpPerHour, hour)))
         {
+            // Nobody can log in with a new code until this ends, so whoever runs the server should know.
+            // Once an hour, so that repeated requests cannot fill the log.
+            if (refusedBy == AllCodes && limiter.TryAcquire(out _, new RequestLimit(AllCodes + "-warning", 1, hour)))
+            {
+                logger.LogWarning(
+                    "The limit of {Limit} login codes in 24 hours was reached. Restarting the server clears it",
+                    limits.MaxCodeRequestsPerDay);
+            }
+
             return RateLimited(context, retryAfter);
         }
 
-        await auth.RequestCodeAsync(
-            email, ClientAddress.Text(context.Connection.RemoteIpAddress), context.RequestAborted);
+        try
+        {
+            await auth.RequestCodeAsync(
+                email, ClientAddress.Text(context.Connection.RemoteIpAddress), context.RequestAborted);
+        }
+        catch (EmailNotSentException)
+        {
+            // The request was counted, so the next one has to wait like after a sent email.
+            return Error(new AuthError
+            {
+                Error = AuthErrorCodes.EmailFailed,
+                RetryAfterSeconds = (int)Math.Ceiling(limits.CodeRequestCooldownPerEmail.TotalSeconds)
+            });
+        }
 
         return Json(new RequestCodeResult { ExpiresInSeconds = (int)limits.CodeLifetime.TotalSeconds });
     }
@@ -162,6 +189,7 @@ public static class AuthEndpoints
         int status = error.Error switch
         {
             AuthErrorCodes.RateLimited => StatusCodes.Status429TooManyRequests,
+            AuthErrorCodes.EmailFailed => StatusCodes.Status503ServiceUnavailable,
             AuthErrorCodes.Unauthorized => StatusCodes.Status401Unauthorized,
             AuthErrorCodes.UsernameRequired or AuthErrorCodes.UsernameTaken => StatusCodes.Status409Conflict,
             _ => StatusCodes.Status400BadRequest

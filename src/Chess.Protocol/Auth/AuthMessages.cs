@@ -59,7 +59,7 @@ namespace Chess.Protocol.Auth
         [JsonProperty("attemptsLeft", NullValueHandling = NullValueHandling.Ignore)]
         public int? AttemptsLeft { get; set; }
 
-        /// <summary>Only with "rate_limited".</summary>
+        /// <summary>Only with "rate_limited" and "email_failed".</summary>
         [JsonProperty("retryAfterSeconds", NullValueHandling = NullValueHandling.Ignore)]
         public int? RetryAfterSeconds { get; set; }
     }

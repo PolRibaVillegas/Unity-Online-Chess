@@ -107,7 +107,22 @@ If the server is killed while applying a migration, the next start can wait fore
 
 ### Login
 
-The login endpoints are described in [`docs/protocol.md`](docs/protocol.md). In development no email is sent: the server prints it, with the code, in its console. A real email sender must replace this before others play (Phase 10). Lifetimes and rate limits are in the `Auth` section of `appsettings.json`. Restarting the server clears the rate limits.
+The login endpoints are described in [`docs/protocol.md`](docs/protocol.md). In development no email is sent: the server prints it, with the code, in its console. Outside development it refuses to start like this, because anyone who sees the log could use the codes. Lifetimes and rate limits are in the `Auth` section of `appsettings.json`. Restarting the server clears the rate limits.
+
+### Real emails
+
+`dotnet run --project src/Chess.Server -- --Email:Sender=Gmail` emails the codes through a Gmail account. Use an account made only for the game. It needs 2-Step Verification and an app password (`https://myaccount.google.com/apppasswords`).
+
+Store both values once as environment variables of your Windows user: press the Windows key, search for "environment variables", open **Edit environment variables for your account** and add these with **New...** in the upper list:
+
+| Name | Value |
+|---|---|
+| `Email__Address` | the Gmail address |
+| `Email__Password` | the 16-letter app password, with or without spaces |
+
+Only windows opened afterwards see them, so start the server from a new PowerShell window. They are never written to a file of the repository. The password can be cancelled at any time on the same Google page.
+
+If an email cannot be sent, the player is told and the server log says why. "Authentication Required" means that Gmail did not accept the address or the app password. The server sends at most 100 codes in 24 hours (`Auth:MaxCodeRequestsPerDay`); restarting it clears the count.
 
 ### Open the client
 

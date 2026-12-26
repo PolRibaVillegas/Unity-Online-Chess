@@ -32,8 +32,17 @@ internal sealed class RecordingEmailSender : IEmailSender
 
     public string LastCode => Regex.Match(Sent[^1].Body, "code is ([0-9]{6})").Groups[1].Value;
 
+    /// <summary>While true, sending fails as it does when the mail provider refuses it.</summary>
+    public bool Fails { get; set; }
+
+    /// <summary>For servers whose emails do not matter. Without a sender, only development would start.</summary>
+    public static void Use(IServiceCollection services) =>
+        services.AddSingleton<IEmailSender, RecordingEmailSender>();
+
     public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
+        if (Fails) throw new EmailNotSentException("The test said so.");
+
         _sent.Enqueue(message);
         return Task.CompletedTask;
     }

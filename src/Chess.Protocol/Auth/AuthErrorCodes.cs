@@ -11,6 +11,12 @@ namespace Chess.Protocol.Auth
         /// <summary>Too many requests. <see cref="AuthError.RetryAfterSeconds"/> says how long to wait.</summary>
         public const string RateLimited = "rate_limited";
 
+        /// <summary>
+        /// The code could not be emailed, and any earlier one no longer works.
+        /// <see cref="AuthError.RetryAfterSeconds"/> says when another one can be requested.
+        /// </summary>
+        public const string EmailFailed = "email_failed";
+
         /// <summary>There is no code to check: none was requested, or it was already used.</summary>
         public const string NoActiveCode = "no_active_code";
 

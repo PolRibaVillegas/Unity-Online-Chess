@@ -297,10 +297,11 @@ A failure has a body such as `{ "error": "invalid_code", "attemptsLeft": 3 }`:
 | `username_required` | 409 | Right code, new account |
 | `invalid_username` | 400 | Must be 3–16 characters: `A-Z`, `a-z`, `0-9`, `_` |
 | `username_taken` | 409 | Capitals do not make a name different |
+| `email_failed` | 503 | The code could not be emailed. An earlier code no longer works; `retryAfterSeconds` says when to ask for another |
 | `unauthorized` | 401 | Logout without a token |
 | `rate_limited` | 429 | `retryAfterSeconds` and the `Retry-After` header say how long to wait |
 
-Rate limits: one code per email per minute and 5 per hour, 20 code requests per IP address per hour, and 30 calls to `/auth/verify` per IP address per 10 minutes. IPv6 addresses count by /64 block (see [Limits](#limits)). Refused calls are not counted. The counts are kept in memory.
+Rate limits: one code per email per minute and 5 per hour, 20 code requests per IP address per hour, 100 codes in 24 hours for the whole server, and 30 calls to `/auth/verify` per IP address per 10 minutes. IPv6 addresses count by /64 block (see [Limits](#limits)). Refused calls are not counted. The counts are kept in memory.
 
 ## Version
 

@@ -462,7 +462,7 @@ public sealed class AuthTests
         {
             "--urls=http://127.0.0.1:0",
             "--Auth:MaxCodeAttempts=0"
-        });
+        }, RecordingEmailSender.Use);
 
         await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync());
     }

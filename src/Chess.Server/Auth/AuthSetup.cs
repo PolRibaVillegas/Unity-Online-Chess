@@ -13,7 +13,10 @@ public static class AuthSetup
         services.AddSingleton<LoginSecrets>();
         services.AddSingleton<AuthGate>();
         services.AddSingleton<RequestLimiter>();
-        services.AddSingleton<IEmailSender, ConsoleEmailSender>();
+        services.AddSingleton(provider => EmailSetup.Create(
+            configuration,
+            provider.GetRequiredService<IHostEnvironment>().IsDevelopment(),
+            provider.GetRequiredService<ILoggerFactory>()));
         services.AddScoped<AuthService>();
 
         return services;

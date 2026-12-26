@@ -55,6 +55,9 @@ public static class ServerApp
 
         WebApplication app = builder.Build();
 
+        // Created now, so that wrong email settings stop the server here and not at the first login.
+        app.Services.GetRequiredService<IEmailSender>();
+
         // First, so that everything after it sees the player's own address.
         app.UseForwardedHeaders();
         app.UseWebSockets();
