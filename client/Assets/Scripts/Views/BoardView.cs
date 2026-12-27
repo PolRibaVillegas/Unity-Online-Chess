@@ -105,7 +105,7 @@ namespace ChessClient.Views
             HideCoveredPiece();
         }
 
-        /// <summary>Makes the piece on this square follow the mouse until PutBack or WaitOn.</summary>
+        /// <summary>Makes the piece on this square follow the mouse, inside the board, until PutBack or WaitOn.</summary>
         public void Lift(Square square)
         {
             PutBack();
@@ -251,8 +251,16 @@ namespace ChessClient.Views
 
             if (!_lifted.HasValue || _waitingOn.HasValue) return;
 
-            _pieces[_lifted.Value].transform.localPosition = point;
+            _pieces[_lifted.Value].transform.localPosition = KeepInside(point);
             Hover(square.HasValue && _targets.Contains(square.Value) ? square : null);
+        }
+
+        // The nearest point where a whole piece is on the board.
+        private Vector3 KeepInside(Vector3 point)
+        {
+            float right = (_width - 1) / 2f;
+            float top = (_height - 1) / 2f;
+            return new Vector3(Mathf.Clamp(point.x, -right, right), Mathf.Clamp(point.y, -top, top), 0f);
         }
 
         private void Release(Square? square)
