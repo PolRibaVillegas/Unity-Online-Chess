@@ -252,7 +252,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 **Known limitations after Phase 8**
 - A match is saved while all matches share one lock. That normally takes a few milliseconds. If another program holds the database's write lock, each save gives up after about 2 seconds and the match stays unrated. Meanwhile every other match waits, and that wait counts against the clock of the player to move (and against a disconnect timer). Since Phase 9 the start of a match writes to the database too, with the same wait.
 - A match that could not be saved is not tried again.
-- Saved matches cannot be seen in the game yet (Phase 11).
+- Saved matches cannot be seen in the game yet (Phase 12).
 - The other limitations after Phase 7 still apply.
 
 ### Phase 9: Hardening and testing
@@ -327,13 +327,54 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 - One address can use up the 100 daily login codes in about 5 hours. Restarting the server clears the count.
 - The build is not signed, so Windows can warn before it starts.
 
-### Phase 11: Optional extras (only after the first final version)
+### Phase 11: Board and analysis
+**Goal:** a better board, and tools to review and try moves. Everything must be reusable in the custom game.
+
+Client only: the server, the protocol and the database do not change, so version 0.10.1 still works with the server.
+
+Replay, trying other lines, the analysis board and, in Phase 12, watching a match all need the same thing: a list of moves to step through and branch from. It is built once, in `Net/Core` without Unity APIs, so it can be tested.
+
+**Steps**
+1. **Drag and drop**, with the clicks kept as they are, and pieces that slide when they move. A dragged piece does not slide again when it is dropped.
+2. **The shared move list:** go to the start, back, forward and to the end, go to any move, and one side line that starts at any move. Returning to the game shows its original moves again. With tests.
+3. **Replay after a match:** "View board" gets buttons, the arrow keys and moves that can be clicked.
+4. **Other lines:** while replaying, play a different move to start a side line. Only one exists at a time: starting another replaces it. Full trees of variations are left out on purpose, because they need a much more complex move list.
+5. **Analysis board:** opened from a small board with all the pieces in an unused part of the main menu. Both sides are moved freely, without clocks. It cannot be opened during a search or a match.
+6. **Sounds:** move, capture, check, end of the game and low time, with a way to turn them off.
+
+**Modularity rules**
+- The move list, the replay and the analysis board get the `Variant` (board size, pieces and start position) and ask `GameState` about every rule.
+- A new piece type should need only its rules, its images and its points (`MaterialBalance`).
+
+**DoD:** after an online match, a player can step through it in both directions, try a different line and return to the original moves; the analysis board plays any legal game from the start; pieces can be moved by dragging and by clicking. A test runs the move list with a variant that is not standard chess.
+
+### Phase 12: Community
+**Goal:** players can see each other's rating and matches.
+
+Server and client. New messages need a new protocol version, so players need a new zip.
+
+**Steps**
+1. **Leaderboard:** the 10 players with the highest Elo and your own place. Only players with at least one finished match are in it.
+2. **My games:** a list of your finished matches, opened in the replay of Phase 11. Their moves are saved since Phase 8.
+3. **Live matches in the main menu:** the 5 with the highest average Elo, refreshed every few seconds. If there are fewer, the rest of the space stays empty. With none, it says "No matches are being played right now".
+4. **Watching a match:** open to any logged-in player who is not searching or playing. The players see an icon with the number of viewers, but not their names.
+
+Step 4 changes the code that runs live matches, so it gets a separate review before it is committed.
+
+**Rules**
+- Emails are never sent to other players: only usernames and Elo.
+- A viewer can only watch. The server refuses moves, resignations and draw offers from them.
+- A slow or disconnected viewer must not delay the match or its clocks.
+
+**Accepted limitation:** a viewer could tell a player what to play. That is fine among friends; a public game would need to show the match with a delay.
+
+**DoD:** two players play while a third watches live from the main menu; the players see the number of viewers change; the result updates the leaderboard, and the match can be replayed from My games.
+
+### Later ideas (not planned)
+- Rematch button.
 - Smarter matchmaking (Elo range widening over time), proper rating deviation.
-- Game history screen and replay viewer.
-- Reconnect-friendly polish, sound, simple animations.
-- **Leaderboard** (asked for by the friends who tested Phase 10; the first thing to do).
-- Spectating, rematch, chat.
-- Cheat and abuse controls (rate limits, bans).
+- Chat, which needs moderation.
+- Cheat and abuse controls (bans).
 - **Port to your own game:** replace `Chess.Core` rules with your custom pieces. Server and client architecture stays. See section 8.
 
 ---
