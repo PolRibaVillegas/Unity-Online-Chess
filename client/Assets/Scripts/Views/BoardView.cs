@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Chess.Core;
+using ChessClient.Net;
 using ChessClient.UI;
 using TMPro;
 using UnityEngine;
@@ -21,11 +23,13 @@ namespace ChessClient.Views
         private const int CheckOrder = 2;
         private const int MarkerOrder = 3;
         private const int PieceOrder = 10;
+        private const int SlidingPieceOrder = 15;
         private const int LabelOrder = 20;
         private const int LiftedPieceOrder = 30;
         private const float LabelDistance = 0.35f;
         private const float DotDiameter = 0.3f;
         private const float RingDiameter = 0.98f;
+        private const float SlideSeconds = 0.15f;
 
         // How far the mouse moves with the button down, in squares, before it is a drag and not a click.
         private const float DragDistance = 0.15f;
@@ -37,6 +41,9 @@ namespace ChessClient.Views
         private readonly Dictionary<Square, PieceView> _pieces = new Dictionary<Square, PieceView>();
         private readonly Dictionary<Square, SquareHighlights> _highlights =
             new Dictionary<Square, SquareHighlights>();
+        // The pieces on the board now. The Board they came from changes when a move is played on it.
+        private readonly Dictionary<Square, Piece> _shown = new Dictionary<Square, Piece>();
+        private readonly List<Slide> _slides = new List<Slide>();
         private readonly HashSet<Square> _targets = new HashSet<Square>();
         private readonly List<TextMeshPro> _fileLabels = new List<TextMeshPro>();
         private readonly List<TextMeshPro> _rankLabels = new List<TextMeshPro>();
@@ -44,7 +51,6 @@ namespace ChessClient.Views
         private int _width;
         private int _height;
         private Camera _camera;
-        private Board _board;
         private Square? _selected;
         private Square? _lastFrom;
         private Square? _lastTo;
@@ -106,19 +112,39 @@ namespace ChessClient.Views
             Layout();
         }
 
-        public void Show(Board board)
+        /// <summary>
+        /// Shows the pieces of this board. If they are the ones already shown, nothing happens, and
+        /// pieces that are still sliding go on.
+        /// </summary>
+        /// <param name="slide">Whether the pieces that moved slide to their new squares.</param>
+        /// <param name="droppedOn">Where the player dropped a piece, which is there already.</param>
+        public void Show(Board board, bool slide = false, Square? droppedOn = null)
         {
-            _board = board;
+            if (_pieces.Keys.All(square => Equals(PieceShownOn(square), board[square]))) return;
+
+            FinishSlides();
+            List<PieceSlide> moved = slide ? PieceSlide.Between(_shown, board) : new List<PieceSlide>();
+
+            _shown.Clear();
             foreach (KeyValuePair<Square, PieceView> entry in _pieces)
-                entry.Value.Show(board[entry.Key]);
+            {
+                Piece piece = board[entry.Key];
+                if (piece != null) _shown[entry.Key] = piece;
+                entry.Value.Show(piece);
+            }
 
             HideCoveredPiece();
+            foreach (PieceSlide piece in moved)
+            {
+                if (piece.To != droppedOn && piece.To != _lifted) StartSlide(piece.To, LocalPositionOf(piece.From));
+            }
         }
 
         /// <summary>Makes the piece on this square follow the mouse, inside the board, until PutBack or WaitOn.</summary>
         public void Lift(Square square)
         {
-            PutBack();
+            PutBack(false);
+            FinishSlides();
             _lifted = square;
             _pieces[square].SetSortingOrder(LiftedPieceOrder);
         }
@@ -135,18 +161,23 @@ namespace ChessClient.Views
         }
 
         /// <summary>Returns the lifted piece, if there is one, to its square.</summary>
-        public void PutBack()
+        public void PutBack(bool slide)
         {
             if (!_lifted.HasValue) return;
 
-            PieceView piece = _pieces[_lifted.Value];
-            piece.transform.localPosition = LocalPositionOf(_lifted.Value);
+            Square square = _lifted.Value;
+            PieceView piece = _pieces[square];
+            Vector3 from = piece.transform.localPosition;
+            piece.transform.localPosition = LocalPositionOf(square);
             piece.SetSortingOrder(PieceOrder);
+
+            // Brings back the piece that was covered.
+            if (_waitingOn.HasValue) _pieces[_waitingOn.Value].Show(PieceShownOn(_waitingOn.Value));
+
             _lifted = null;
             _waitingOn = null;
             Hover(null);
-            // Brings back a piece that was covered.
-            if (_board != null) Show(_board);
+            if (slide) StartSlide(square, from);
         }
 
         /// <summary>Marks the selected square. Null removes the mark.</summary>
@@ -185,7 +216,7 @@ namespace ChessClient.Views
             foreach (Square target in targets)
             {
                 _targets.Add(target);
-                bool occupied = _board != null && _board[target] != null;
+                bool occupied = _shown.ContainsKey(target);
                 SpriteRenderer marker = _highlights[target].Marker;
                 marker.sprite = occupied ? PlaceholderSprites.Ring : PlaceholderSprites.Disc;
 
@@ -215,6 +246,8 @@ namespace ChessClient.Views
 
         private void Update()
         {
+            MoveSlides();
+
             Mouse mouse = Mouse.current;
             if (_camera == null) _camera = Camera.main;
             if (mouse == null || _camera == null)
@@ -300,6 +333,45 @@ namespace ChessClient.Views
             RefreshTints();
         }
 
+        private Piece PieceShownOn(Square square) => _shown.TryGetValue(square, out Piece piece) ? piece : null;
+
+        // From a point on the board to the square the piece is on.
+        private void StartSlide(Square square, Vector3 from)
+        {
+            PieceView piece = _pieces[square];
+            piece.transform.localPosition = from;
+            piece.SetSortingOrder(SlidingPieceOrder);
+            _slides.Add(new Slide(square, from));
+        }
+
+        private void MoveSlides()
+        {
+            bool finished = false;
+            foreach (Slide slide in _slides)
+            {
+                slide.Seconds += Time.unscaledDeltaTime;
+                float progress = Mathf.SmoothStep(0f, 1f, slide.Seconds / SlideSeconds);
+                _pieces[slide.Square].transform.localPosition =
+                    Vector3.Lerp(slide.From, LocalPositionOf(slide.Square), progress);
+                finished |= slide.Seconds >= SlideSeconds;
+            }
+
+            // Those of one move start together, so they also end together.
+            if (finished) FinishSlides();
+        }
+
+        private void FinishSlides()
+        {
+            foreach (Slide slide in _slides)
+            {
+                PieceView piece = _pieces[slide.Square];
+                piece.transform.localPosition = LocalPositionOf(slide.Square);
+                piece.SetSortingOrder(PieceOrder);
+            }
+
+            _slides.Clear();
+        }
+
         private void HideCoveredPiece()
         {
             if (_waitingOn.HasValue) _pieces[_waitingOn.Value].Show(null);
@@ -382,6 +454,7 @@ namespace ChessClient.Views
         // Moves everything to its place for the current orientation.
         private void Layout()
         {
+            FinishSlides();
             foreach (KeyValuePair<Square, Transform> entry in _squares)
             {
                 Vector3 position = LocalPositionOf(entry.Key);
@@ -402,6 +475,21 @@ namespace ChessClient.Views
                 float y = LocalPositionOf(new Square(0, rank)).y;
                 _rankLabels[rank].transform.localPosition = new Vector3(leftEdge, y, 0f);
             }
+        }
+
+        private sealed class Slide
+        {
+            public Slide(Square square, Vector3 from)
+            {
+                Square = square;
+                From = from;
+            }
+
+            public Square Square { get; }
+
+            public Vector3 From { get; }
+
+            public float Seconds { get; set; }
         }
 
         private readonly struct SquareHighlights

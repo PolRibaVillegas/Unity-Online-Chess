@@ -20,6 +20,12 @@ namespace ChessClient.Game
         private readonly PromotionPicker _picker;
         private readonly MoveInput _input = new MoveInput();
 
+        // How many moves led to the position on the board. Null before the first one is shown.
+        private int? _shownMoves;
+
+        // Where the player dropped the piece of the move that is being played.
+        private Square? _droppedOn;
+
         /// <summary>Raised after the player's move has been taken and shown on the board.</summary>
         public event Action MoveApplied;
 
@@ -58,9 +64,13 @@ namespace ChessClient.Game
 
             _input.Update(game);
             // Otherwise a piece is still being dragged, or waits for the promotion to be chosen.
-            if (!_input.Selected.HasValue) _boardView.PutBack();
+            if (!_input.Selected.HasValue) _boardView.PutBack(true);
 
-            _boardView.Show(game.Board);
+            // Only a single move slides, played or taken back. After a jump, like when reconnecting, the
+            // pieces are simply placed.
+            bool slide = _shownMoves.HasValue && Math.Abs(game.History.Count - _shownMoves.Value) == 1;
+            _boardView.Show(game.Board, slide, _droppedOn);
+            _shownMoves = game.History.Count;
 
             MoveRecord last = game.History.Count > 0 ? game.History[game.History.Count - 1] : null;
             _boardView.ShowLastMove(last?.Move.From, last?.Move.To);
@@ -74,7 +84,7 @@ namespace ChessClient.Game
             if (_picker.IsOpen || game == null || !_acceptsMoves()) return;
 
             Square? from = _input.Selected;
-            if (_input.Press(game, square)) RequestMove(from.Value, square);
+            if (_input.Press(game, square)) RequestMove(from.Value, square, false);
             else ShowSelection();
         }
 
@@ -92,20 +102,20 @@ namespace ChessClient.Game
             Square? from = _input.Dragged;
             if (_input.Release(game, square))
             {
-                RequestMove(from.Value, square.Value);
+                RequestMove(from.Value, square.Value, true);
                 return;
             }
 
-            _boardView.PutBack();
+            _boardView.PutBack(true);
             ShowSelection();
         }
 
-        private void RequestMove(Square from, Square to)
+        private void RequestMove(Square from, Square to, bool dropped)
         {
             GameState game = _position();
             if (!game.IsPromotion(from, to))
             {
-                Apply(new Move(from, to));
+                Apply(new Move(from, to), dropped);
                 return;
             }
 
@@ -114,7 +124,7 @@ namespace ChessClient.Game
             _picker.Open(
                 game.Variant.PromotionTypes,
                 game.SideToMove,
-                choice => Apply(new Move(from, to, choice)),
+                choice => Apply(new Move(from, to, choice), dropped),
                 CancelMove);
         }
 
@@ -123,17 +133,19 @@ namespace ChessClient.Game
         {
             _picker.Close();
             _input.Clear();
-            _boardView.PutBack();
+            _boardView.PutBack(true);
             ShowSelection();
         }
 
-        private void Apply(Move move)
+        private void Apply(Move move, bool dropped)
         {
             _input.Clear();
-            _boardView.PutBack();
+            _boardView.PutBack(false);
+            _droppedOn = dropped ? move.To : (Square?)null;
             bool taken = _submit(move);
 
             Refresh();
+            _droppedOn = null;
             if (taken) MoveApplied?.Invoke();
         }
 
