@@ -24,7 +24,6 @@ namespace ChessClient.Views
             var shape = new GameObject("Shape");
             shape.transform.SetParent(host.transform, false);
             view._shape = shape.AddComponent<SpriteRenderer>();
-            view._shape.sortingOrder = sortingOrder;
 
             var letter = new GameObject("Letter");
             letter.transform.SetParent(host.transform, false);
@@ -34,10 +33,17 @@ namespace ChessClient.Views
             view._letter.alignment = TextAlignmentOptions.Center;
             view._letter.fontSize = 5f;
             view._letter.fontStyle = FontStyles.Bold;
-            view._letter.sortingOrder = sortingOrder + 1;
+            view.SetSortingOrder(sortingOrder);
 
             host.SetActive(false);
             return view;
+        }
+
+        /// <summary>Which other objects it is drawn on top of.</summary>
+        public void SetSortingOrder(int sortingOrder)
+        {
+            _shape.sortingOrder = sortingOrder;
+            _letter.sortingOrder = sortingOrder + 1;
         }
 
         /// <summary>Shows the piece, or hides the view when the piece is null.</summary>

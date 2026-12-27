@@ -1,14 +1,15 @@
 using System;
 using System.Linq;
 using Chess.Core;
+using ChessClient.Net;
 using ChessClient.Views;
 
 namespace ChessClient.Game
 {
     /// <summary>
-    /// Sits between the input and the game: turns clicks into moves and tells the board what to show.
-    /// Every question about the rules is answered by GameState. Where the position comes from and
-    /// what happens to a chosen move depend on the kind of game, local or online.
+    /// Sits between the input and the game: turns clicks and drags into moves and tells the
+    /// board what to show. Every question about the rules is answered by GameState. Where the position
+    /// comes from and what happens to a chosen move depend on the kind of game, local or online.
     /// </summary>
     public sealed class GameController
     {
@@ -17,8 +18,7 @@ namespace ChessClient.Game
         private readonly Func<Move, bool> _submit;
         private readonly BoardView _boardView;
         private readonly PromotionPicker _picker;
-
-        private Square? _selected;
+        private readonly MoveInput _input = new MoveInput();
 
         /// <summary>Raised after the player's move has been taken and shown on the board.</summary>
         public event Action MoveApplied;
@@ -36,7 +36,9 @@ namespace ChessClient.Game
             _boardView = boardView;
             _picker = picker;
 
-            _boardView.SquareClicked += OnSquareClicked;
+            _boardView.SquarePressed += OnSquarePressed;
+            _boardView.DragStarted += OnDragStarted;
+            _boardView.SquareReleased += OnSquareReleased;
             Refresh();
         }
 
@@ -45,37 +47,57 @@ namespace ChessClient.Game
         {
             GameState game = _position();
             bool accepts = game != null && _acceptsMoves();
-            if (!accepts) _picker.Close();
+            if (!accepts)
+            {
+                _picker.Close();
+                _input.Clear();
+            }
+
             if (game == null) return;
 
-            if (_selected.HasValue && (!accepts || game.LegalMovesFrom(_selected.Value).Count == 0))
-                _selected = null;
+            _input.Update(game);
+            // Otherwise a piece is still being dragged, or waits for the promotion to be chosen.
+            if (!_input.Selected.HasValue) _boardView.PutBack();
 
             _boardView.Show(game.Board);
 
             MoveRecord last = game.History.Count > 0 ? game.History[game.History.Count - 1] : null;
             _boardView.ShowLastMove(last?.Move.From, last?.Move.To);
             _boardView.ShowCheck(game.CheckedSquare);
-            Select(_selected);
+            ShowSelection();
         }
 
-        private void OnSquareClicked(Square square)
+        private void OnSquarePressed(Square square)
         {
             GameState game = _position();
             if (_picker.IsOpen || game == null || !_acceptsMoves()) return;
 
-            if (_selected.HasValue && IsTarget(_selected.Value, square))
+            Square? from = _input.Selected;
+            if (_input.Press(game, square)) RequestMove(from.Value, square);
+            else ShowSelection();
+        }
+
+        private void OnDragStarted()
+        {
+            if (_input.StartDrag()) _boardView.Lift(_input.Dragged.Value);
+        }
+
+        private void OnSquareReleased(Square? square)
+        {
+            GameState game = _position();
+            // The press was not for a move, or it already chose one.
+            if (_picker.IsOpen || game == null || !_acceptsMoves()) return;
+
+            Square? from = _input.Dragged;
+            if (_input.Release(game, square))
             {
-                RequestMove(_selected.Value, square);
+                RequestMove(from.Value, square.Value);
                 return;
             }
 
-            // Only pieces that can move are selectable. Clicking the selected piece again releases it.
-            bool canSelect = _selected != square && game.LegalMovesFrom(square).Count > 0;
-            Select(canSelect ? square : (Square?)null);
+            _boardView.PutBack();
+            ShowSelection();
         }
-
-        private bool IsTarget(Square from, Square to) => _position().LegalMovesFrom(from).Any(move => move.To == to);
 
         private void RequestMove(Square from, Square to)
         {
@@ -86,25 +108,33 @@ namespace ChessClient.Game
                 return;
             }
 
+            // Only if the pawn was dragged: a clicked one stays on its square.
+            _boardView.WaitOn(to);
             _picker.Open(
                 game.Variant.PromotionTypes,
                 game.SideToMove,
                 choice => Apply(new Move(from, to, choice)),
-                () => Select(null));
+                () =>
+                {
+                    _input.Clear();
+                    _boardView.PutBack();
+                    ShowSelection();
+                });
         }
 
         private void Apply(Move move)
         {
-            _selected = null;
+            _input.Clear();
+            _boardView.PutBack();
             bool taken = _submit(move);
 
             Refresh();
             if (taken) MoveApplied?.Invoke();
         }
 
-        private void Select(Square? square)
+        private void ShowSelection()
         {
-            _selected = square;
+            Square? square = _input.Selected;
             _boardView.ShowSelection(square);
             _boardView.ShowTargets(square.HasValue
                 ? _position().LegalMovesFrom(square.Value).Select(move => move.To)

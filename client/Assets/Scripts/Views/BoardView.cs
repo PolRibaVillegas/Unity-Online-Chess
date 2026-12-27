@@ -10,7 +10,7 @@ using UnityEngine.InputSystem;
 namespace ChessClient.Views
 {
     /// <summary>
-    /// Draws a board, its coordinates, pieces and highlights, and reports clicked squares.
+    /// Draws a board, its coordinates, pieces and highlights, and reports what the mouse does on it.
     /// It contains no chess rules: it only displays what it is given.
     /// One square is one world unit, centered on this object.
     /// </summary>
@@ -22,14 +22,19 @@ namespace ChessClient.Views
         private const int MarkerOrder = 3;
         private const int PieceOrder = 10;
         private const int LabelOrder = 20;
+        private const int LiftedPieceOrder = 30;
         private const float LabelDistance = 0.35f;
         private const float DotDiameter = 0.3f;
         private const float RingDiameter = 0.98f;
+
+        // How far the mouse moves with the button down, in squares, before it is a drag and not a click.
+        private const float DragDistance = 0.15f;
 
         private readonly Dictionary<Square, Transform> _squares = new Dictionary<Square, Transform>();
         private readonly Dictionary<Square, PieceView> _pieces = new Dictionary<Square, PieceView>();
         private readonly Dictionary<Square, SquareHighlights> _highlights =
             new Dictionary<Square, SquareHighlights>();
+        private readonly HashSet<Square> _targets = new HashSet<Square>();
         private readonly List<TextMeshPro> _fileLabels = new List<TextMeshPro>();
         private readonly List<TextMeshPro> _rankLabels = new List<TextMeshPro>();
 
@@ -41,8 +46,29 @@ namespace ChessClient.Views
         private Square? _lastFrom;
         private Square? _lastTo;
 
-        /// <summary>Raised when the player clicks a square. UI on top of the board blocks it.</summary>
-        public event Action<Square> SquareClicked;
+        // The button is down since it was pressed on a square, and whether that became a drag.
+        private bool _pressed;
+        private bool _dragging;
+        private Vector3 _pressedAt;
+
+        // The piece away from its square: it follows the mouse, or waits on another square.
+        private Square? _lifted;
+        private Square? _waitingOn;
+
+        // The destination under the lifted piece.
+        private Square? _hovered;
+
+        /// <summary>Raised when the button goes down on a square. UI on top of the board blocks it.</summary>
+        public event Action<Square> SquarePressed;
+
+        /// <summary>Raised after SquarePressed, once the mouse has moved too far for a click.</summary>
+        public event Action DragStarted;
+
+        /// <summary>
+        /// Raised after every SquarePressed, with the square where the button went up. Null if that was
+        /// outside the board or on UI, or if the window lost the focus.
+        /// </summary>
+        public event Action<Square?> SquareReleased;
 
         /// <summary>The player whose side is at the bottom of the screen.</summary>
         public PlayerColor Orientation { get; private set; } = PlayerColor.White;
@@ -75,6 +101,42 @@ namespace ChessClient.Views
             _board = board;
             foreach (KeyValuePair<Square, PieceView> entry in _pieces)
                 entry.Value.Show(board[entry.Key]);
+
+            HideCoveredPiece();
+        }
+
+        /// <summary>Makes the piece on this square follow the mouse until PutBack or WaitOn.</summary>
+        public void Lift(Square square)
+        {
+            PutBack();
+            _lifted = square;
+            _pieces[square].SetSortingOrder(LiftedPieceOrder);
+        }
+
+        /// <summary>Leaves the lifted piece on another square, in place of what is there, until PutBack.</summary>
+        public void WaitOn(Square square)
+        {
+            if (!_lifted.HasValue) return;
+
+            _waitingOn = square;
+            _pieces[_lifted.Value].transform.localPosition = LocalPositionOf(square);
+            HideCoveredPiece();
+            Hover(null);
+        }
+
+        /// <summary>Returns the lifted piece, if there is one, to its square.</summary>
+        public void PutBack()
+        {
+            if (!_lifted.HasValue) return;
+
+            PieceView piece = _pieces[_lifted.Value];
+            piece.transform.localPosition = LocalPositionOf(_lifted.Value);
+            piece.SetSortingOrder(PieceOrder);
+            _lifted = null;
+            _waitingOn = null;
+            Hover(null);
+            // Brings back a piece that was covered.
+            if (_board != null) Show(_board);
         }
 
         /// <summary>Marks the selected square. Null removes the mark.</summary>
@@ -106,11 +168,13 @@ namespace ChessClient.Views
         {
             foreach (SquareHighlights highlights in _highlights.Values)
                 highlights.Marker.enabled = false;
+            _targets.Clear();
 
             if (targets == null) return;
 
             foreach (Square target in targets)
             {
+                _targets.Add(target);
                 bool occupied = _board != null && _board[target] != null;
                 SpriteRenderer marker = _highlights[target].Marker;
                 marker.sprite = occupied ? PlaceholderSprites.Ring : PlaceholderSprites.Disc;
@@ -142,21 +206,80 @@ namespace ChessClient.Views
         private void Update()
         {
             Mouse mouse = Mouse.current;
-            if (mouse == null || !mouse.leftButton.wasPressedThisFrame) return;
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return;
+            if (_camera == null) _camera = Camera.main;
+            if (mouse == null || _camera == null)
+            {
+                Release(null);
+                return;
+            }
 
-            if (TryGetSquare(mouse.position.ReadValue(), out Square square))
-                SquareClicked?.Invoke(square);
+            Vector3 point = transform.InverseTransformPoint(
+                _camera.ScreenToWorldPoint(mouse.position.ReadValue()));
+            point.z = 0f;
+            bool onUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            Square? square = !onUi && TryGetSquare(point, out Square found) ? found : (Square?)null;
+
+            if (_pressed)
+            {
+                Drag(point, square);
+                if (mouse.leftButton.wasReleasedThisFrame || !mouse.leftButton.isPressed) Release(square);
+            }
+
+            if (!mouse.leftButton.wasPressedThisFrame || !square.HasValue) return;
+
+            _pressed = true;
+            _dragging = false;
+            _pressedAt = point;
+            SquarePressed?.Invoke(square.Value);
+            // A click so short that it fits in one frame.
+            if (!mouse.leftButton.isPressed) Release(square);
         }
 
-        // The inverse of LocalPositionOf, starting from a point on the screen.
-        private bool TryGetSquare(Vector2 screenPosition, out Square square)
+        // The button can go up without this window being told.
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) Release(null);
+        }
+
+        private void Drag(Vector3 point, Square? square)
+        {
+            if (!_dragging && Vector3.Distance(point, _pressedAt) >= DragDistance)
+            {
+                _dragging = true;
+                DragStarted?.Invoke();
+            }
+
+            if (!_lifted.HasValue || _waitingOn.HasValue) return;
+
+            _pieces[_lifted.Value].transform.localPosition = point;
+            Hover(square.HasValue && _targets.Contains(square.Value) ? square : null);
+        }
+
+        private void Release(Square? square)
+        {
+            if (!_pressed) return;
+
+            _pressed = false;
+            SquareReleased?.Invoke(square);
+        }
+
+        private void Hover(Square? square)
+        {
+            if (_hovered == square) return;
+
+            _hovered = square;
+            RefreshTints();
+        }
+
+        private void HideCoveredPiece()
+        {
+            if (_waitingOn.HasValue) _pieces[_waitingOn.Value].Show(null);
+        }
+
+        // The inverse of LocalPositionOf, for any point on a square.
+        private bool TryGetSquare(Vector3 local, out Square square)
         {
             square = default;
-            if (_camera == null) _camera = Camera.main;
-            if (_camera == null) return false;
-
-            Vector3 local = transform.InverseTransformPoint(_camera.ScreenToWorldPoint(screenPosition));
             int column = Mathf.FloorToInt(local.x + _width / 2f);
             int row = Mathf.FloorToInt(local.y + _height / 2f);
             if (column < 0 || column >= _width || row < 0 || row >= _height) return false;
@@ -170,7 +293,7 @@ namespace ChessClient.Views
         {
             foreach (KeyValuePair<Square, SquareHighlights> entry in _highlights)
             {
-                bool isSelected = _selected == entry.Key;
+                bool isSelected = _selected == entry.Key || _hovered == entry.Key;
                 bool isLastMove = _lastFrom == entry.Key || _lastTo == entry.Key;
 
                 entry.Value.Tint.enabled = isSelected || isLastMove;
