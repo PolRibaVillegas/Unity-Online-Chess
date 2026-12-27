@@ -217,6 +217,7 @@ namespace ChessClient.Views
             host.transform.SetParent(transform, false);
 
             var label = host.AddComponent<TextMeshPro>();
+            label.font = GameFont.Asset;
             label.rectTransform.sizeDelta = new Vector2(0.6f, 0.6f);
             label.alignment = TextAlignmentOptions.Center;
             label.fontSize = 3f;

@@ -318,7 +318,8 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 5. Release: `tools/release/New-Release.ps1` makes the zip, and `docs/manual-tests/phase-10.md` is the checklist. Built; the final test with a friend on another network passed on 27 December 2026, so the definition of done is met.
 
 6. Look, added before the test with a friend (27 December 2026): flat piece images drawn by `tools/art/Draw-Pieces.ps1`, a honey palette, a hive behind the menus and the board, hexagons to choose a promotion, and an icon. The disc with a letter stays only for piece types without an image. Built and checked in Unity and in a build.
-7. Suggestions from the friend who tested it (version 0.10.1): an "Exit game" button on the menus, and a bar for each player with the pieces and points they are ahead by. Client only. Built; not yet checked in Unity.
+7. Suggestions from the friend who tested it (version 0.10.1): an "Exit game" button on the menus, and a bar for each player with the pieces and points they are ahead by. Client only. Built and checked in Unity.
+8. Finishing touches: the Oxanium font (SIL Open Font License) and buttons shaped like long hexagons. Built; not yet checked in Unity.
 
 **Known limitations**
 - The headers of the login emails show the name of the server's PC and its public IP address to whoever receives a code. Acceptable among friends. A public server should send email from a VPS or through an email service.

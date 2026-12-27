@@ -16,6 +16,9 @@ namespace ChessClient.UI
     {
         private static readonly Vector2 ReferenceResolution = new Vector2(1920f, 1080f);
 
+        // PlaceholderSprites.LongHexagon has these proportions.
+        private static readonly Vector2 ButtonSize = new Vector2(320f, 70f);
+
         public static RectTransform CreateCanvas(string name)
         {
             EnsureEventSystem();
@@ -77,6 +80,7 @@ namespace ChessClient.UI
             contentRect.offsetMax = Vector2.zero;
 
             label = content.AddComponent<TextMeshProUGUI>();
+            label.font = GameFont.Asset;
             label.text = "";
             label.fontSize = 32f;
             label.color = Theme.Text;
@@ -102,6 +106,7 @@ namespace ChessClient.UI
             Place((RectTransform)host.transform, parent, anchor, position, size);
 
             var label = host.AddComponent<TextMeshProUGUI>();
+            label.font = GameFont.Asset;
             label.text = text;
             label.fontSize = fontSize;
             label.color = Theme.Text;
@@ -120,22 +125,31 @@ namespace ChessClient.UI
             label.alpha = 0.6f;
         }
 
+        /// <summary>A long hexagon with a text, which gets smaller if it does not fit.</summary>
         public static Button CreateButton(
             RectTransform parent, string text, Vector2 anchor, Vector2 position, UnityAction onClick)
         {
-            var size = new Vector2(320f, 70f);
             var host = new GameObject(text + " Button", typeof(RectTransform), typeof(Image), typeof(Button));
             var rect = (RectTransform)host.transform;
-            Place(rect, parent, anchor, position, size);
+            Place(rect, parent, anchor, position, ButtonSize);
 
             var button = host.GetComponent<Button>();
             var image = host.GetComponent<Image>();
+            image.sprite = PlaceholderSprites.LongHexagon;
             image.color = Theme.Button;
+            image.alphaHitTestMinimumThreshold = 0.5f;
             button.targetGraphic = image;
             button.onClick.AddListener(onClick);
 
             var center = new Vector2(0.5f, 0.5f);
-            CreateLabel(rect, text, 32f, center, Vector2.zero, size).color = Theme.Background;
+            // The points at both sides are too narrow for text.
+            var textSize = new Vector2(ButtonSize.x - 40f, ButtonSize.y);
+            TextMeshProUGUI label = CreateLabel(rect, text, 32f, center, Vector2.zero, textSize);
+            label.color = Theme.Background;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 20f;
+            label.fontSizeMax = 32f;
             return button;
         }
 
@@ -211,6 +225,7 @@ namespace ChessClient.UI
             Stretch((RectTransform)host.transform, parent, Vector2.zero);
 
             var label = host.AddComponent<TextMeshProUGUI>();
+            label.font = GameFont.Asset;
             label.fontSize = 32f;
             label.alignment = TextAlignmentOptions.MidlineLeft;
             label.raycastTarget = false;

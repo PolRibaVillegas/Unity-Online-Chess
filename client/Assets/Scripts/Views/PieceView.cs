@@ -29,6 +29,7 @@ namespace ChessClient.Views
             var letter = new GameObject("Letter");
             letter.transform.SetParent(host.transform, false);
             view._letter = letter.AddComponent<TextMeshPro>();
+            view._letter.font = GameFont.Asset;
             view._letter.rectTransform.sizeDelta = Vector2.one;
             view._letter.alignment = TextAlignmentOptions.Center;
             view._letter.fontSize = 5f;

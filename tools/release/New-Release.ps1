@@ -62,7 +62,9 @@ try {
     }
 
     $readme = (Get-Content (Join-Path $PSScriptRoot 'README.txt') -Raw).Replace('{version}', $version)
-    foreach ($text in @{ 'server.txt' = $Address; 'README.txt' = $readme }.GetEnumerator()) {
+    # The font's license asks to be included with it.
+    $license = Get-Content (Join-Path $repository 'client\Assets\Resources\Fonts\Oxanium-License.txt') -Raw
+    foreach ($text in @{ 'server.txt' = $Address; 'README.txt' = $readme; 'Oxanium-License.txt' = $license }.GetEnumerator()) {
         $writer = New-Object System.IO.StreamWriter ($zip.CreateEntry("$name/$($text.Key)").Open())
         try { $writer.Write($text.Value) } finally { $writer.Dispose() }
     }

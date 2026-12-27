@@ -75,7 +75,10 @@ A normal server is enough: `dotnet run --project src/Chess.Server`.
    - [ ] After a new "Play local game" and `e4 Nf6 e5 Nd5 c4 a6 cxd5 b5 a4 bxa4`, White has a knight and first +3, then +2 after the last move
    - [ ] "Flip board" makes the two bars change places
    - [ ] The bars stay next to the board after changing the size of the window, and clicks still choose the right square
-3. Play an online match with a build as the other player.
+3. Look at the login screen, the main menu, a local game and, in the online match below, the dialogs.
+   - [ ] All texts use the new font, including the letters and numbers beside the board, and none is cut off
+   - [ ] All buttons are long hexagons and can be clicked
+4. Play an online match with a build as the other player.
    - [ ] Each player is at the bottom of their own screen, with the right name and Elo
 
 ## Reset
