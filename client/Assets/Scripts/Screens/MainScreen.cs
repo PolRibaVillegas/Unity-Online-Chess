@@ -30,6 +30,7 @@ namespace ChessClient.Screens
         private void Start()
         {
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
+            HiveBackground.Create(canvas);
             var center = new Vector2(0.5f, 0.5f);
 
             _who = UiFactory.CreateLabel(canvas, "", 48f, center, new Vector2(0f, 260f), new Vector2(900f, 100f));

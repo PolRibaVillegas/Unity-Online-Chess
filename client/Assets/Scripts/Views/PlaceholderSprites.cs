@@ -6,10 +6,12 @@ namespace ChessClient.Views
     public static class PlaceholderSprites
     {
         private const int DiscResolution = 128;
+        private const int HexagonResolution = 256;
 
         private static Sprite _square;
         private static Sprite _disc;
         private static Sprite _ring;
+        private static Sprite _hexagon;
 
         /// <summary>A 1 x 1 unit square.</summary>
         public static Sprite Square
@@ -53,6 +55,29 @@ namespace ChessClient.Views
                 }
 
                 return _ring;
+            }
+        }
+
+        /// <summary>A hexagon with a corner at the top, 1 unit high, with a smooth edge.</summary>
+        public static Sprite Hexagon
+        {
+            get
+            {
+                if (_hexagon == null)
+                {
+                    const float middle = HexagonResolution / 2f;
+                    float halfSlope = Mathf.Sqrt(3f) / 2f;
+                    _hexagon = CreateSprite(HexagonResolution, (x, y) =>
+                    {
+                        float dx = Mathf.Abs(x + 0.5f - middle);
+                        float dy = Mathf.Abs(y + 0.5f - middle);
+                        // How far out the pixel is, towards the nearest side.
+                        float distance = Mathf.Max(dx, dx / 2f + dy * halfSlope);
+                        return Mathf.Clamp01(middle * halfSlope - distance);
+                    });
+                }
+
+                return _hexagon;
             }
         }
 

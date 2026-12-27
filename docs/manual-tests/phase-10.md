@@ -4,7 +4,7 @@ The definition of done for Phase 10: a friend on another network can install the
 
 Mark each test `[x]` when it behaves as expected.
 
-## Part 1: setup
+## Part 1: setup for parts 3 and 4
 
 Start with Unity, the game, the server and the tunnel closed. Use PowerShell windows opened from the Start menu, in the repository folder.
 
@@ -24,14 +24,29 @@ Start with Unity, the game, the server and the tunnel closed. Use PowerShell win
 
 Leave the first two windows open until the end, and keep the PC awake. If the tunnel is restarted, its address changes: send the new one, and your friend writes it in `server.txt`.
 
-## Part 2: the zip on your PC
+## Part 2: the look, in Unity
+
+The build for the zip must be made after this part. A normal server is enough: `dotnet run --project src/Chess.Server`.
+
+1. Open the `Boot` scene and press Play. Log out if needed.
+   - [ ] The login and main screens show the hive, honey buttons and readable text
+2. Press "Play local game".
+   - [ ] Every piece shows its image, with no disc or letter, and is sharp
+   - [ ] The selected piece, possible moves, captures, the last move and a check are easy to see
+   - [ ] The clock that is running is honey and the other one is brown
+3. Stop, open the `Game` scene, set **Start Fen** on the `GameScreen` object to `8/P6k/8/8/8/8/p6K/8 w - - 0 1` and press Play. Move the white pawn to a8, then the black one to a1.
+   - [ ] Both colors get four hexagons with their own pieces, and Cancel in the middle
+   - [ ] Cancel leaves the pawn where it was, and each choice gives the right piece
+4. Clear **Start Fen** and do not save the scene.
+
+## Part 3: the zip on your PC
 
 1. Extract the zip into a new folder outside the repository, for example on the desktop, and start the game from there.
 2. Log in with your own account. Expected: the login screen shows the version, the email arrives and the main screen shows your Elo.
 
 - [ ] The zip on your PC
 
-## Part 3: with a friend on another network
+## Part 4: with a friend on another network
 
 Send the zip through a private link. Your friend follows its `README.txt` without other help: note anything that was not clear.
 

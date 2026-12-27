@@ -28,6 +28,7 @@ namespace ChessClient.Screens
             }
 
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
+            HiveBackground.Create(canvas);
             var center = new Vector2(0.5f, 0.5f);
             _status = UiFactory.CreateLabel(
                 canvas, ConnectionTexts.LoggingIn, 40f, center, new Vector2(0f, 100f), new Vector2(1400f, 120f));

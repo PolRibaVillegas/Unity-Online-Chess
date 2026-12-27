@@ -4,7 +4,7 @@ A server-authoritative online chess game for Windows, built with Unity and a cus
 
 Players log in, see their username and Elo on a main screen, and search for a game. When two players are searching, the server creates a match with 5 minutes per player and assigns colors at random. When the game ends, the server updates both Elo ratings and the players return to the main screen.
 
-This is a learning project. The architecture is meant to be reusable later for a custom chess-like game with different pieces. Art is out of scope (colored squares and placeholder pieces).
+This is a learning project. The architecture is meant to be reusable later for a custom chess-like game with different pieces. The art is simple on purpose: flat pieces and a honey palette, described in [Look](#look).
 
 The full plan, with decisions, protocol draft and per-phase definitions of done, is in [`docs/UnityOnlineChess_Roadmap.md`](docs/UnityOnlineChess_Roadmap.md).
 
@@ -193,6 +193,19 @@ The Unity editor ignores the file. An address is written in one of two ways:
 If the address is not valid, the login screen says so and nobody can log in until it is corrected and the game restarted. A saved login is kept per server address.
 
 The version shown in the corner of the login and main screens is **Edit > Project Settings > Player > Version**.
+
+### Look
+
+- **Colors:** all in `client/Assets/Scripts/UI/Theme.cs`. The scene cameras hold their own copy of the background color.
+- **Piece images:** `client/Assets/Resources/Sprites/Pieces/`, one PNG per piece and color, named `white-<id>.png` or `black-<id>.png` with the `PieceType` id (`white-pawn.png`). To change one, replace the file and keep its name; any square size works. `PieceImageImport` sets Unity's import settings.
+- **A piece without an image** is shown as a disc with its letter, so a new piece type can be played before it is drawn. All the standard pieces have one, which `PieceImageTests` checks.
+- **Drawing script:** the images were made for this project, with no outside art. This draws all 12 again and overwrites them:
+
+  ```powershell
+  .\tools\art\Draw-Pieces.ps1
+  ```
+
+- **Hive:** the honeycomb behind the menus (`HiveBackground`) and the promotion cells (`PromotionPicker`) are drawn by code.
 
 ### Tests
 

@@ -246,7 +246,7 @@ namespace ChessClient.Screens
             var bottomLeft = Vector2.zero;
             Image box = UiFactory.CreatePanel(
                 _canvas, "Draw offer", bottomLeft, new Vector2(30f, 30f), new Vector2(360f, 280f));
-            box.color = new Color(0.25f, 0.27f, 0.31f);
+            box.color = Theme.Panel;
 
             var rect = (RectTransform)box.transform;
             var center = new Vector2(0.5f, 0.5f);
@@ -267,12 +267,12 @@ namespace ChessClient.Screens
         {
             Image box = UiFactory.CreatePanel(
                 _canvas, "Opponent away", Vector2.zero, new Vector2(30f, 30f), new Vector2(360f, 130f));
-            box.color = new Color(0.25f, 0.27f, 0.31f);
+            box.color = Theme.Panel;
 
             var rect = (RectTransform)box.transform;
             _opponentAway = UiFactory.CreateLabel(
                 rect, "", 32f, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(340f, 120f));
-            _opponentAway.color = new Color(1f, 0.75f, 0.3f);
+            _opponentAway.color = Theme.Accent;
 
             box.gameObject.SetActive(false);
             return rect;

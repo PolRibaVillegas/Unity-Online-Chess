@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Chess.Core;
+using ChessClient.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -24,13 +25,6 @@ namespace ChessClient.Views
         private const float LabelDistance = 0.35f;
         private const float DotDiameter = 0.3f;
         private const float RingDiameter = 0.98f;
-
-        private static readonly Color LightSquare = new Color(0.93f, 0.85f, 0.71f);
-        private static readonly Color DarkSquare = new Color(0.55f, 0.39f, 0.28f);
-        private static readonly Color LastMoveTint = new Color(0.95f, 0.85f, 0.2f, 0.45f);
-        private static readonly Color SelectionTint = new Color(0.2f, 0.65f, 0.3f, 0.65f);
-        private static readonly Color CheckTint = new Color(0.9f, 0.1f, 0.1f, 0.7f);
-        private static readonly Color MarkerColor = new Color(0.05f, 0.35f, 0.15f, 0.75f);
 
         private readonly Dictionary<Square, Transform> _squares = new Dictionary<Square, Transform>();
         private readonly Dictionary<Square, PieceView> _pieces = new Dictionary<Square, PieceView>();
@@ -180,7 +174,7 @@ namespace ChessClient.Views
                 bool isLastMove = _lastFrom == entry.Key || _lastTo == entry.Key;
 
                 entry.Value.Tint.enabled = isSelected || isLastMove;
-                entry.Value.Tint.color = isSelected ? SelectionTint : LastMoveTint;
+                entry.Value.Tint.color = isSelected ? Theme.Selection : Theme.LastMove;
             }
         }
 
@@ -206,14 +200,14 @@ namespace ChessClient.Views
             var spriteRenderer = host.AddComponent<SpriteRenderer>();
             spriteRenderer.sprite = PlaceholderSprites.Square;
             // a1 is a dark square.
-            spriteRenderer.color = (square.File + square.Rank) % 2 == 0 ? DarkSquare : LightSquare;
+            spriteRenderer.color = (square.File + square.Rank) % 2 == 0 ? Theme.DarkSquare : Theme.LightSquare;
             spriteRenderer.sortingOrder = SquareOrder;
 
             _squares.Add(square, host.transform);
             _highlights.Add(square, new SquareHighlights(
-                CreateOverlay(host.transform, "Tint", LastMoveTint, TintOrder),
-                CreateOverlay(host.transform, "Check", CheckTint, CheckOrder),
-                CreateOverlay(host.transform, "Marker", MarkerColor, MarkerOrder)));
+                CreateOverlay(host.transform, "Tint", Theme.LastMove, TintOrder),
+                CreateOverlay(host.transform, "Check", Theme.Check, CheckOrder),
+                CreateOverlay(host.transform, "Marker", Theme.Target, MarkerOrder)));
             _pieces.Add(square, PieceView.Create(transform, PieceOrder));
         }
 
@@ -226,6 +220,7 @@ namespace ChessClient.Views
             label.rectTransform.sizeDelta = new Vector2(0.6f, 0.6f);
             label.alignment = TextAlignmentOptions.Center;
             label.fontSize = 3f;
+            label.color = Theme.Text;
             label.text = text;
             label.sortingOrder = LabelOrder;
             return label;

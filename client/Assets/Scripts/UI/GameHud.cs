@@ -18,9 +18,6 @@ namespace ChessClient.UI
         private const float EdgeGap = 30f;
         private const float ClockHeight = 100f;
 
-        private static readonly Color IdleClock = new Color(0.25f, 0.27f, 0.31f);
-        private static readonly Color RunningClock = new Color(0.2f, 0.45f, 0.28f);
-
         private readonly TextMeshProUGUI _status;
         private readonly TextMeshProUGUI _moveList;
         private readonly ScrollRect _moveScroll;
@@ -147,7 +144,8 @@ namespace ChessClient.UI
                 var time = TimeSpan.FromSeconds(Math.Ceiling(seconds));
                 string text = color + "   " + (int)time.TotalMinutes + ":" + time.Seconds.ToString("00");
                 _label.text = note == null ? text : text + "\n<size=65%>" + note + "</size>";
-                _background.color = isRunning ? RunningClock : IdleClock;
+                _background.color = isRunning ? Theme.Accent : Theme.Panel;
+                _label.color = isRunning ? Theme.Background : Theme.Text;
             }
         }
     }

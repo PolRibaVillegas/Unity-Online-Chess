@@ -2,7 +2,7 @@
 
 Learning project. Goal: a solid, server-authoritative online chess game for Windows, built so the architecture can later be reused for a custom chess-like strategy game with different pieces.
 
-Art is out of scope: colored squares for the board, placeholder shapes or letters for the pieces.
+Art was out of scope until Phase 10, which added simple flat pieces and a honey palette. The earlier phases used colored squares and discs with letters.
 
 ---
 
@@ -310,6 +310,8 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 3. Email sender: Gmail through .NET's own mail client, chosen with `--Email:Sender=Gmail`, credentials in environment variables, at most 100 codes in 24 hours. Built; a real email arrived on 26 December 2026.
 4. Tunnel test with a build: Cloudflare Quick Tunnel, and a `public` launch profile (outside development, real emails). A script logged in and played a rated match through a real tunnel, and the server saw the real address, not a forged one. Then tested by hand with a build through the tunnel on 27 December 2026.
 5. Release: `tools/release/New-Release.ps1` makes the zip, and `docs/manual-tests/phase-10.md` is the checklist. Built; the final test with a friend is pending.
+
+6. Look, added before the test with a friend (27 December 2026): flat piece images drawn by `tools/art/Draw-Pieces.ps1`, a honey palette, a hive behind the menus and hexagons to choose a promotion. The disc with a letter stays only for piece types without an image. Built; not yet checked in Unity.
 
 **Known limitations**
 - The headers of the login emails show the name of the server's PC and its public IP address to whoever receives a code. Acceptable among friends. A public server should send email from a VPS or through an email service.

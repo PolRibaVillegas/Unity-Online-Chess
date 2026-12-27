@@ -1,3 +1,4 @@
+using ChessClient.Views;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -8,7 +9,7 @@ using UnityEngine.UI;
 namespace ChessClient.UI
 {
     /// <summary>
-    /// Builds the simple placeholder UI from code, so the scenes need no manual wiring.
+    /// Builds the simple UI from code, in the colors of <see cref="Theme"/>, so the scenes need no manual wiring.
     /// </summary>
     public static class UiFactory
     {
@@ -77,6 +78,7 @@ namespace ChessClient.UI
             label = content.AddComponent<TextMeshProUGUI>();
             label.text = "";
             label.fontSize = 32f;
+            label.color = Theme.Text;
             label.alignment = TextAlignmentOptions.TopLeft;
             label.margin = new Vector4(20f, 10f, 20f, 10f);
             label.raycastTarget = false;
@@ -101,6 +103,7 @@ namespace ChessClient.UI
             var label = host.AddComponent<TextMeshProUGUI>();
             label.text = text;
             label.fontSize = fontSize;
+            label.color = Theme.Text;
             label.alignment = TextAlignmentOptions.Center;
             label.raycastTarget = false;
             return label;
@@ -113,7 +116,7 @@ namespace ChessClient.UI
                 canvas, "Version " + Application.version, 24f,
                 new Vector2(1f, 0f), new Vector2(-20f, 20f), new Vector2(300f, 40f));
             label.alignment = TextAlignmentOptions.MidlineRight;
-            label.color = new Color(1f, 1f, 1f, 0.6f);
+            label.alpha = 0.6f;
         }
 
         public static Button CreateButton(
@@ -125,11 +128,35 @@ namespace ChessClient.UI
             Place(rect, parent, anchor, position, size);
 
             var button = host.GetComponent<Button>();
-            button.targetGraphic = host.GetComponent<Image>();
+            var image = host.GetComponent<Image>();
+            image.color = Theme.Accent;
+            button.targetGraphic = image;
             button.onClick.AddListener(onClick);
 
             var center = new Vector2(0.5f, 0.5f);
-            CreateLabel(rect, text, 32f, center, Vector2.zero, size).color = Color.black;
+            CreateLabel(rect, text, 32f, center, Vector2.zero, size).color = Theme.Background;
+            return button;
+        }
+
+        /// <summary>The width of a hexagon that has a corner at the top.</summary>
+        public static float HexagonWidth(float height) => height * Mathf.Sqrt(3f) / 2f;
+
+        /// <summary>
+        /// An empty button in the shape of <see cref="PlaceholderSprites.Hexagon"/>. The corners of
+        /// its rectangle, which overlap the next cells, do not take clicks.
+        /// </summary>
+        public static Button CreateHexagonButton(
+            RectTransform parent, string name, Vector2 anchor, Vector2 position, float height, Color color,
+            UnityAction onClick)
+        {
+            Image image = CreatePanel(parent, name + " Button", anchor, position, new Vector2(height, height));
+            image.sprite = PlaceholderSprites.Hexagon;
+            image.color = color;
+            image.alphaHitTestMinimumThreshold = 0.5f;
+
+            var button = image.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            button.onClick.AddListener(onClick);
             return button;
         }
 
@@ -140,6 +167,7 @@ namespace ChessClient.UI
             var host = new GameObject(name, typeof(RectTransform), typeof(Image));
             // Inactive until everything is wired, so the field does not start up half built.
             host.SetActive(false);
+            host.GetComponent<Image>().color = Theme.Text;
             var rect = (RectTransform)host.transform;
             Place(rect, parent, anchor, position, size);
 
@@ -149,9 +177,10 @@ namespace ChessClient.UI
 
             TextMeshProUGUI placeholder = CreateInputText(areaRect, "Placeholder");
             placeholder.text = hint;
-            placeholder.color = new Color(0f, 0f, 0f, 0.4f);
+            placeholder.color = Theme.Background;
+            placeholder.alpha = 0.5f;
             TextMeshProUGUI text = CreateInputText(areaRect, "Text");
-            text.color = Color.black;
+            text.color = Theme.Background;
 
             var field = host.AddComponent<TMP_InputField>();
             field.targetGraphic = host.GetComponent<Image>();
@@ -161,7 +190,7 @@ namespace ChessClient.UI
             field.pointSize = text.fontSize;
             field.lineType = TMP_InputField.LineType.SingleLine;
             field.customCaretColor = true;
-            field.caretColor = Color.black;
+            field.caretColor = Theme.Background;
             field.caretWidth = 2;
 
             host.SetActive(true);
@@ -180,7 +209,8 @@ namespace ChessClient.UI
             return label;
         }
 
-        private static void Stretch(RectTransform rect, RectTransform parent, Vector2 padding)
+        /// <summary>Puts the object into its parent and makes it fill it, except for the padding.</summary>
+        public static void Stretch(RectTransform rect, RectTransform parent, Vector2 padding)
         {
             rect.SetParent(parent, false);
             rect.anchorMin = Vector2.zero;

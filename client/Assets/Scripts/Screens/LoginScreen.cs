@@ -36,6 +36,7 @@ namespace ChessClient.Screens
         private void Start()
         {
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
+            HiveBackground.Create(canvas);
             var center = new Vector2(0.5f, 0.5f);
             var wide = new Vector2(1200f, 60f);
 
