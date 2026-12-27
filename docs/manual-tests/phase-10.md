@@ -63,6 +63,20 @@ Send the zip through a private link. Your friend follows its `README.txt` withou
 5. Your friend closes the game during a second match and opens it again within 60 seconds.
    - [x] Your friend is back in the same match (2026-12-27)
 
+## Part 5: version 0.10.1, in Unity
+
+A normal server is enough: `dotnet run --project src/Chess.Server`.
+
+1. Press Play in the `Boot` scene.
+   - [ ] "Exit game" is on the login and main screens, covers nothing, and stops Play mode (in a build, it closes the game)
+2. Press "Play local game" and play `e4 d5 exd5 Qxd5 Nc3 Qxg2 Bxg2`.
+   - [ ] Nothing is shown at the start, nor after each side has lost one pawn
+   - [ ] At the end, White has a queen and +8, and Black has a pawn and no number
+   - [ ] "Flip board" makes the two bars change places
+   - [ ] The bars stay next to the board after changing the size of the window, and clicks still choose the right square
+3. Play an online match with a build as the other player.
+   - [ ] Each player is at the bottom of their own screen, with the right name and Elo
+
 ## Reset
 
 Press Ctrl+C in the windows of the tunnel and the server. The accounts and games stay in the database.

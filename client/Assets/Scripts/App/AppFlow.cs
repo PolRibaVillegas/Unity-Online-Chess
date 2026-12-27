@@ -19,6 +19,16 @@ namespace ChessClient.App
     {
         public static AppFlow Instance { get; private set; }
 
+        /// <summary>Closes the game. In the editor, it stops Play mode.</summary>
+        public static void Quit()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
+        }
+
         /// <summary>Null while nobody is logged in.</summary>
         public PlayerSession Session { get; private set; }
 

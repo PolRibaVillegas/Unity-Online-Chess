@@ -1,3 +1,4 @@
+using ChessClient.App;
 using ChessClient.Views;
 using TMPro;
 using UnityEngine;
@@ -137,6 +138,13 @@ namespace ChessClient.UI
             CreateLabel(rect, text, 32f, center, Vector2.zero, size).color = Theme.Background;
             return button;
         }
+
+        /// <summary>
+        /// Closes the game, from the bottom left corner. The game covers the screen, so there is no
+        /// window button for it.
+        /// </summary>
+        public static void CreateExitButton(RectTransform canvas) =>
+            CreateButton(canvas, "Exit game", Vector2.zero, new Vector2(30f, 30f), AppFlow.Quit);
 
         /// <summary>The width of a hexagon that has a corner at the top.</summary>
         public static float HexagonWidth(float height) => height * Mathf.Sqrt(3f) / 2f;

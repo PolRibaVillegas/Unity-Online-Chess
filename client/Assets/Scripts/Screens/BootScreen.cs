@@ -36,6 +36,7 @@ namespace ChessClient.Screens
                 canvas, "Retry now", center, new Vector2(-180f, -50f), app.Network.Reconnect);
             _retry.interactable = false;
             UiFactory.CreateButton(canvas, "Use another account", center, new Vector2(180f, -50f), app.LogOut);
+            UiFactory.CreateExitButton(canvas);
 
             _network = app.Network;
             _network.StateChanged += OnStateChanged;

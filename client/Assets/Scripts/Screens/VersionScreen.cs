@@ -1,3 +1,4 @@
+using ChessClient.App;
 using ChessClient.UI;
 using UnityEngine;
 
@@ -22,16 +23,7 @@ namespace ChessClient.Screens
 
             var center = new Vector2(0.5f, 0.5f);
             UiFactory.CreateLabel(cover, message, 44f, center, new Vector2(0f, 80f), new Vector2(1500f, 200f));
-            UiFactory.CreateButton(cover, "Quit", center, new Vector2(0f, -80f), Quit);
-        }
-
-        private static void Quit()
-        {
-#if UNITY_EDITOR
-            UnityEditor.EditorApplication.isPlaying = false;
-#else
-            Application.Quit();
-#endif
+            UiFactory.CreateButton(cover, "Quit", center, new Vector2(0f, -80f), AppFlow.Quit);
         }
     }
 }

@@ -64,6 +64,7 @@ namespace ChessClient.Screens
             // It can repeat text from the configuration file.
             _message.richText = false;
             UiFactory.CreateVersionLabel(canvas);
+            UiFactory.CreateExitButton(canvas);
 
             _notice = AppFlow.Instance.TakeLoginNotice();
             _flow = new LoginFlow(AppFlow.Instance.Auth);
