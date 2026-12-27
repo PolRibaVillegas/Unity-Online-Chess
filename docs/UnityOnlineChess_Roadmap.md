@@ -309,9 +309,9 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 2. Client: server address in `server.txt` (then `localhost`; `-server` wins), `https` and `wss`, company "Themed", product "Unity Online Chess", version 0.10.0. Built.
 3. Email sender: Gmail through .NET's own mail client, chosen with `--Email:Sender=Gmail`, credentials in environment variables, at most 100 codes in 24 hours. Built; a real email arrived on 26 December 2026.
 4. Tunnel test with a build: Cloudflare Quick Tunnel, and a `public` launch profile (outside development, real emails). A script logged in and played a rated match through a real tunnel, and the server saw the real address, not a forged one. Then tested by hand with a build through the tunnel on 27 December 2026.
-5. Release: `tools/release/New-Release.ps1` makes the zip, and `docs/manual-tests/phase-10.md` is the checklist. Built; the final test with a friend is pending.
+5. Release: `tools/release/New-Release.ps1` makes the zip, and `docs/manual-tests/phase-10.md` is the checklist. Built; the final test with a friend on another network passed on 27 December 2026, so the definition of done is met.
 
-6. Look, added before the test with a friend (27 December 2026): flat piece images drawn by `tools/art/Draw-Pieces.ps1`, a honey palette, a hive behind the menus and the board, hexagons to choose a promotion, and an icon. The disc with a letter stays only for piece types without an image. Built; not yet checked in Unity.
+6. Look, added before the test with a friend (27 December 2026): flat piece images drawn by `tools/art/Draw-Pieces.ps1`, a honey palette, a hive behind the menus and the board, hexagons to choose a promotion, and an icon. The disc with a letter stays only for piece types without an image. Built and checked in Unity and in a build.
 
 **Known limitations**
 - The headers of the login emails show the name of the server's PC and its public IP address to whoever receives a code. Acceptable among friends. A public server should send email from a VPS or through an email service.

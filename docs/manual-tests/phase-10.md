@@ -29,15 +29,15 @@ Leave the first two windows open until the end, and keep the PC awake. If the tu
 The build for the zip must be made after this part. A normal server is enough: `dotnet run --project src/Chess.Server`.
 
 1. Open the `Boot` scene and press Play. Log out if needed.
-   - [ ] The login and main screens show the hive, honey buttons and readable text
+   - [x] The login and main screens show the hive, honey buttons and readable text (2026-12-27)
 2. Press "Play local game".
-   - [ ] A darker hive fills the screen behind the board, also after changing the size of the window, and the pieces can be clicked
-   - [ ] Every piece shows its image, with no disc or letter, and is sharp
-   - [ ] The selected piece, possible moves, captures, the last move and a check are easy to see
-   - [ ] The clock that is running is honey and the other one is brown
+   - [x] A darker hive fills the screen behind the board, also after changing the size of the window, and the pieces can be clicked (2026-12-27)
+   - [x] Every piece shows its image, with no disc or letter, and is sharp (2026-12-27)
+   - [x] The selected piece, possible moves, captures, the last move and a check are easy to see (2026-12-27)
+   - [x] The clock that is running is honey and the other one is brown (2026-12-27)
 3. Stop, open the `Game` scene, set **Start Fen** on the `GameScreen` object to `8/P6k/8/8/8/8/p6K/8 w - - 0 1` and press Play. Move the white pawn to a8, then the black one to a1.
-   - [ ] Both colors get four hexagons with their own pieces, and Cancel in the middle
-   - [ ] Cancel leaves the pawn where it was, and each choice gives the right piece
+   - [x] Both colors get four hexagons with their own pieces, and Cancel in the middle (2026-12-27)
+   - [x] Cancel leaves the pawn where it was, and each choice gives the right piece (2026-12-27)
 4. Clear **Start Fen** and do not save the scene.
 
 ## Part 3: the zip on your PC
@@ -46,22 +46,22 @@ The build for the zip must be made after this part. A normal server is enough: `
 2. Log in with your own account. Expected: the login screen shows the version, the email arrives and the main screen shows your Elo.
 3. Look at `Unity Online Chess.exe` in the Explorer, and at the taskbar while the game runs. Expected: the icon with the tower.
 
-- [ ] The zip on your PC
+- [x] The zip on your PC (2026-12-27)
 
 ## Part 4: with a friend on another network
 
 Send the zip through a private link. Your friend follows its `README.txt` without other help: note anything that was not clear.
 
 1. Your friend extracts the zip and starts the game.
-   - [ ] The game starts
+   - [x] The game starts (2026-12-27)
 2. Your friend enters an email address, then the code and a username.
-   - [ ] The email arrives and the account is created, with 1200 Elo
+   - [x] The email arrives and the account is created, with 1200 Elo (2026-12-27)
 3. Both press "Find match" and play a game to the end.
-   - [ ] The moves and the clocks work on both sides
+   - [x] The moves and the clocks work on both sides (2026-12-27)
 4. Both look at the result and go back to the main screen.
-   - [ ] Both see the result and their own Elo change, and the main screen shows the new Elo
+   - [x] Both see the result and their own Elo change, and the main screen shows the new Elo (2026-12-27)
 5. Your friend closes the game during a second match and opens it again within 60 seconds.
-   - [ ] Your friend is back in the same match
+   - [x] Your friend is back in the same match (2026-12-27)
 
 ## Reset
 

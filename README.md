@@ -22,7 +22,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 7 | Disconnection and reconnection | Done |
 | 8 | Elo and persistence | Done |
 | 9 | Hardening and testing | Done |
-| 10 | Deployment and distribution | Next |
+| 10 | Deployment and distribution | Done |
 
 ## Tech stack
 
