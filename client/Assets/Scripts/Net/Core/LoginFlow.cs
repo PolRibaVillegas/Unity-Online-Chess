@@ -179,6 +179,13 @@ namespace ChessClient.Net
                 _message = LoginTexts.Describe(reply.Outcome, reply.Error);
                 _failedSinceExpiry = CodeTimeLeft == TimeSpan.Zero;
 
+                // The server had already replaced the earlier code for this address.
+                if (reply.Error?.Error == AuthErrorCodes.EmailFailed
+                    && string.Equals(email, _codeEmail, StringComparison.OrdinalIgnoreCase))
+                {
+                    _codeDead = true;
+                }
+
                 // A refused resend also says how long the button has to wait.
                 if (Step != LoginStep.Email && reply.Error?.RetryAfterSeconds != null)
                 {

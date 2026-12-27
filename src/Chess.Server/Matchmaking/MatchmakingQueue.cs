@@ -65,27 +65,41 @@ public sealed class MatchmakingQueue
     }
 
     /// <summary>
-    /// Takes the first two waiting players out of the queue, oldest first, after dropping any that are closing.
-    /// Returns false, and takes nobody, if fewer than two remain.
+    /// Takes the first two waiting players who can play now out of the queue, oldest first, after dropping
+    /// any that are closing. The others keep their place. Returns false, and takes nobody, if there are
+    /// fewer than two.
     /// </summary>
-    public bool TryTakePair(out ClientConnection? first, out ClientConnection? second)
+    /// <param name="canPlay">Called with this queue's lock held, so it must be quick.</param>
+    public bool TryTakePair(
+        Func<ClientConnection, bool> canPlay, out ClientConnection? first, out ClientConnection? second)
     {
         lock (_lock)
         {
             _waiting.RemoveAll(c => c.IsClosing);
 
-            if (_waiting.Count < 2)
+            List<ClientConnection> pair = _waiting.Where(canPlay).Take(2).ToList();
+            if (pair.Count < 2)
             {
                 first = null;
                 second = null;
                 return false;
             }
 
-            first = _waiting[0];
-            second = _waiting[1];
-            _waiting.RemoveRange(0, 2);
+            first = pair[0];
+            second = pair[1];
+            _waiting.Remove(first);
+            _waiting.Remove(second);
             _logger.LogDebug("Two players left the queue to be paired. Waiting: {Count}", _waiting.Count);
             return true;
+        }
+    }
+
+    /// <summary>The accounts that are waiting, oldest first.</summary>
+    public IReadOnlyList<int> WaitingUsers()
+    {
+        lock (_lock)
+        {
+            return _waiting.Select(c => c.User!.UserId).ToList();
         }
     }
 

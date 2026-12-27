@@ -32,6 +32,12 @@ public sealed class WebSocketServerOptions
     /// <summary>Open connections, logged in or not. Further ones are refused with HTTP 503.</summary>
     public int MaxConnections { get; set; } = 1000;
 
+    /// <summary>
+    /// Open connections from one address, logged in or not. Further ones are refused with HTTP 429.
+    /// People who share a home or school network usually share the address.
+    /// </summary>
+    public int MaxConnectionsPerAddress { get; set; } = 20;
+
     public bool IsValid() =>
         HeartbeatTimeout > TimeSpan.Zero
         && AuthenticationTimeout > TimeSpan.Zero
@@ -42,5 +48,6 @@ public sealed class WebSocketServerOptions
         && MessageBurst > 0
         && MessagesPerSecond > 0
         && double.IsFinite(MessagesPerSecond)
-        && MaxConnections > 0;
+        && MaxConnections > 0
+        && MaxConnectionsPerAddress > 0;
 }

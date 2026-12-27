@@ -235,7 +235,7 @@ public class WebSocketEndpointTests
         {
             "--urls=http://127.0.0.1:0",
             "--WebSocket:" + setting
-        });
+        }, RecordingEmailSender.Use);
 
         await Assert.ThrowsAsync<OptionsValidationException>(() => app.StartAsync());
     }

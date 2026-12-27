@@ -32,8 +32,17 @@ internal sealed class RecordingEmailSender : IEmailSender
 
     public string LastCode => Regex.Match(Sent[^1].Body, "code is ([0-9]{6})").Groups[1].Value;
 
+    /// <summary>While true, sending fails as it does when the mail provider refuses it.</summary>
+    public bool Fails { get; set; }
+
+    /// <summary>For servers whose emails do not matter. Without a sender, only development would start.</summary>
+    public static void Use(IServiceCollection services) =>
+        services.AddSingleton<IEmailSender, RecordingEmailSender>();
+
     public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
     {
+        if (Fails) throw new EmailNotSentException("The test said so.");
+
         _sent.Enqueue(message);
         return Task.CompletedTask;
     }
@@ -91,18 +100,23 @@ internal sealed class AuthTestServer : IAsyncDisposable
 
     public Uri SocketAddress => new UriBuilder(_http.BaseAddress!) { Scheme = "ws", Path = "/ws" }.Uri;
 
-    public Task<Reply> RequestCodeAsync(string email) =>
-        PostAsync(AuthRoutes.RequestCode, ProtocolCodec.EncodeBody(new RequestCodeBody { Email = email }));
+    /// <param name="forwardedFor">An "X-Forwarded-For" header, as a proxy on this machine would send.</param>
+    public Task<Reply> RequestCodeAsync(string email, string? forwardedFor = null) =>
+        PostAsync(
+            AuthRoutes.RequestCode, ProtocolCodec.EncodeBody(new RequestCodeBody { Email = email }),
+            forwardedFor: forwardedFor);
 
     public Task<Reply> VerifyAsync(string email, string code, string? username = null) =>
         PostAsync(
             AuthRoutes.Verify,
             ProtocolCodec.EncodeBody(new VerifyCodeBody { Email = email, Code = code, Username = username! }));
 
-    public async Task<Reply> PostAsync(string path, string body, string contentType = "application/json")
+    public async Task<Reply> PostAsync(string path, string body, string contentType = "application/json", string? forwardedFor = null)
     {
         using var content = new StringContent(body, Encoding.UTF8, contentType);
-        using HttpResponseMessage response = await _http.PostAsync(path, content);
+        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = content };
+        if (forwardedFor != null) request.Headers.Add("X-Forwarded-For", forwardedFor);
+        using HttpResponseMessage response = await _http.SendAsync(request);
         return new Reply(response.StatusCode, await response.Content.ReadAsStringAsync(), response.Headers);
     }
 

@@ -219,6 +219,52 @@ public sealed class LoginFlowTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task EmailThatCannotBeSent_StaysOnTheEmailStep()
+    {
+        _server.Mail.Fails = true;
+        LoginFlow flow = NewFlow();
+
+        await flow.SubmitEmailAsync(Email);
+
+        Assert.Equal(LoginStep.Email, flow.Step);
+        Assert.Equal(LoginTexts.EmailFailed, flow.Message);
+
+        // A minute later it works.
+        _server.Mail.Fails = false;
+        _server.Clock.Advance(TimeSpan.FromSeconds(60));
+        await flow.SubmitEmailAsync(Email);
+        Assert.Equal(LoginStep.Code, flow.Step);
+    }
+
+    [Fact]
+    public async Task ResendThatCannotBeSent_EndsTheEarlierCode()
+    {
+        LoginFlow flow = await FlowWithCodeAsync();
+        _clientTime += TimeSpan.FromSeconds(60);
+        _server.Clock.Advance(TimeSpan.FromSeconds(60));
+        _server.Mail.Fails = true;
+
+        await flow.ResendAsync();
+
+        Assert.Equal(LoginStep.Code, flow.Step);
+        Assert.Equal(LoginTexts.EmailFailed, flow.Message);
+        Assert.False(flow.CodeUsable);
+        Assert.False(flow.CanResend);
+        Assert.Equal(TimeSpan.FromSeconds(60), flow.ResendWait);
+    }
+
+    [Theory]
+    [InlineData(60, "60 s")]
+    [InlineData(61, "2 min")]
+    [InlineData(3600, "60 min")]
+    [InlineData(3601, "2 h")]
+    [InlineData(86400, "24 h")]
+    public void Wait_IsRoundedUp(int seconds, string expected)
+    {
+        Assert.Equal(expected, LoginTexts.Wait(TimeSpan.FromSeconds(seconds)));
+    }
+
+    [Fact]
     public async Task EmailRefusedByTheRateLimit_StaysOnTheEmailStep()
     {
         await FlowWithCodeAsync();

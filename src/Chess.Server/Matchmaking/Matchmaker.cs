@@ -7,6 +7,7 @@ using Chess.Server.Auth;
 using Chess.Server.Data;
 using Chess.Server.Networking;
 using Chess.Server.Rating;
+using Microsoft.Extensions.Options;
 
 namespace Chess.Server.Matchmaking;
 
@@ -69,6 +70,13 @@ public sealed class Matchmaker
     // The result of each account's last game that was sent, where and when. It may have gone to a broken
     // connection the server had not noticed yet, so a login soon after can get it again.
     private readonly Dictionary<int, (GameOverPayload Result, ClientConnection SentTo, long SentAt)> _recentResults = new();
+
+    // When each account's last match started, for those that must still wait before the next one.
+    private readonly Dictionary<int, long> _lastStarts = new();
+    private readonly TimeSpan _timeBetweenMatches;
+
+    // Fires when the next waiting player may play again.
+    private readonly ITimer _pairingTimer;
     private readonly MatchmakingQueue _queue;
     private readonly IMatchRandom _random;
     private readonly MatchSettings _settings;
@@ -80,7 +88,7 @@ public sealed class Matchmaker
 
     public Matchmaker(
         MatchmakingQueue queue, IMatchRandom random, MatchSettings settings, MatchRecorder recorder,
-        OpenMatchStore openMatches, TimeProvider time, IMeterFactory meters, ILogger<Matchmaker> logger)
+        OpenMatchStore openMatches, IOptions<MatchmakingOptions> options, TimeProvider time, IMeterFactory meters, ILogger<Matchmaker> logger)
     {
         _lock = new TimedLock(meters);
         _recorder = recorder;
@@ -90,6 +98,9 @@ public sealed class Matchmaker
         _random = random;
         _settings = settings;
         _logger = logger;
+        _timeBetweenMatches = options.Value.TimeBetweenMatches;
+        _pairingTimer = time.CreateTimer(
+            _ => OnPairingTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
 
         foreach (string key in settings.IgnoredKeys)
         {
@@ -128,7 +139,8 @@ public sealed class Matchmaker
 
     /// <summary>
     /// Queues the player and answers with "queue_status". If that makes two players, the match is
-    /// created and both get "match_found" and then "match_state", after the status. Does nothing for a player in a match.
+    /// created and both get "match_found" and then "match_state", after the status. A player whose last match
+    /// started a moment ago waits in the queue until they may play again. Does nothing for a player in a match.
     /// </summary>
     public JoinOutcome Join(ClientConnection connection, string? requestId)
     {
@@ -427,6 +439,7 @@ public sealed class Matchmaker
         using (_lock.Enter())
         {
             _stopping = true;
+            _pairingTimer.Dispose();
         }
     }
 
@@ -760,11 +773,13 @@ public sealed class Matchmaker
 
         if (next is TimeSpan due)
         {
-            // Whole milliseconds, rounded up: a timer drops fractions and would fire too early.
-            var delay = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(due.TotalMilliseconds)));
-            room.Timer?.Change(delay, Timeout.InfiniteTimeSpan);
+            room.Timer?.Change(TimerDelay(due), Timeout.InfiniteTimeSpan);
         }
     }
+
+    // Whole milliseconds, rounded up: a timer drops fractions and would fire too early.
+    private static TimeSpan TimerDelay(TimeSpan due) =>
+        TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling(due.TotalMilliseconds)));
 
     private void OnTimer(MatchRoom room)
     {
@@ -809,8 +824,11 @@ public sealed class Matchmaker
     // Called with the lock held.
     private void PairWaitingPlayers()
     {
-        // Each join adds one player, so one pair at most, but a loop costs nothing and cannot miss one.
-        while (_queue.TryTakePair(out ClientConnection? first, out ClientConnection? second))
+        // One reading of the time: a pause that ended between pairing and setting the timer would
+        // otherwise leave its player waiting with neither.
+        long now = _time.GetTimestamp();
+        while (_queue.TryTakePair(
+            player => PauseLeft(player.User!.UserId, now) == TimeSpan.Zero, out ClientConnection? first, out ClientConnection? second))
         {
             string id = Guid.NewGuid().ToString("N");
             MatchRoom? room = null;
@@ -835,6 +853,74 @@ public sealed class Matchmaker
                 }
             }
         }
+
+        SchedulePairing(now);
+    }
+
+    // Called with the lock held. What the account must still wait before its next match can start.
+    private TimeSpan PauseLeft(int userId, long now)
+    {
+        if (!_lastStarts.TryGetValue(userId, out long started))
+        {
+            return TimeSpan.Zero;
+        }
+
+        TimeSpan left = _timeBetweenMatches - _time.GetElapsedTime(started, now);
+        return left > TimeSpan.Zero ? left : TimeSpan.Zero;
+    }
+
+    // Called with the lock held. One player alone needs no timer: the next one to join starts the pairing.
+    private void SchedulePairing(long now)
+    {
+        IReadOnlyList<int> waiting = _queue.WaitingUsers();
+        if (_stopping || waiting.Count < 2)
+        {
+            return;
+        }
+
+        List<TimeSpan> pauses = waiting.Select(user => PauseLeft(user, now)).Where(left => left > TimeSpan.Zero).ToList();
+        if (pauses.Count > 0)
+        {
+            _pairingTimer.Change(TimerDelay(pauses.Min()), Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void OnPairingTimer()
+    {
+        try
+        {
+            using (_lock.Enter())
+            {
+                if (!_stopping)
+                {
+                    PairWaitingPlayers();
+                }
+            }
+        }
+        // An exception on a timer thread would stop the whole server.
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "The pairing timer failed.");
+        }
+    }
+
+    // Called with the lock held, when a match has started.
+    private void RememberStart(MatchRoom room)
+    {
+        if (_timeBetweenMatches == TimeSpan.Zero)
+        {
+            return;
+        }
+
+        // Old entries are dropped here, so only the accounts of the last few seconds stay in memory.
+        long now = _time.GetTimestamp();
+        foreach (int userId in _lastStarts.Keys.ToList())
+        {
+            if (PauseLeft(userId, now) == TimeSpan.Zero) _lastStarts.Remove(userId);
+        }
+
+        _lastStarts[room.White.UserId] = now;
+        _lastStarts[room.Black.UserId] = now;
     }
 
     // Called with the lock held. Creates the match and starts its clock. Nobody has been told yet.
@@ -857,6 +943,7 @@ public sealed class Matchmaker
         // Last, so that a failure above leaves nothing behind in memory. The caller forgets the open match.
         _rooms[room.White.UserId] = room;
         _rooms[room.Black.UserId] = room;
+        RememberStart(room);
         white.MatchId = id;
         black.MatchId = id;
         _logger.LogInformation(

@@ -28,6 +28,7 @@ namespace ChessClient.Screens
             }
 
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
+            HiveBackground.Create(canvas);
             var center = new Vector2(0.5f, 0.5f);
             _status = UiFactory.CreateLabel(
                 canvas, ConnectionTexts.LoggingIn, 40f, center, new Vector2(0f, 100f), new Vector2(1400f, 120f));
@@ -35,6 +36,7 @@ namespace ChessClient.Screens
                 canvas, "Retry now", center, new Vector2(-180f, -50f), app.Network.Reconnect);
             _retry.interactable = false;
             UiFactory.CreateButton(canvas, "Use another account", center, new Vector2(180f, -50f), app.LogOut);
+            UiFactory.CreateExitButton(canvas);
 
             _network = app.Network;
             _network.StateChanged += OnStateChanged;

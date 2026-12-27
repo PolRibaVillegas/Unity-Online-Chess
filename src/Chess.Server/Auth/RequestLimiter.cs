@@ -23,13 +23,18 @@ public sealed class RequestLimiter
     /// counted, so retrying early does not make the wait longer.
     /// </summary>
     /// <param name="retryAfter">When refused, how long until the request would be allowed.</param>
-    public bool TryAcquire(out TimeSpan retryAfter, params RequestLimit[] limits)
+    public bool TryAcquire(out TimeSpan retryAfter, params RequestLimit[] limits) =>
+        TryAcquire(out retryAfter, out _, limits);
+
+    /// <param name="refusedBy">When refused, the key of the limit with the longest wait. Otherwise null.</param>
+    public bool TryAcquire(out TimeSpan retryAfter, out string? refusedBy, params RequestLimit[] limits)
     {
         lock (_lock)
         {
             DateTimeOffset now = _time.GetUtcNow();
             RemoveOldKeys(now);
             retryAfter = TimeSpan.Zero;
+            refusedBy = null;
 
             var queues = new List<Queue<DateTimeOffset>>(limits.Length);
             foreach (RequestLimit limit in limits)
@@ -51,6 +56,7 @@ public sealed class RequestLimiter
                     if (wait > retryAfter)
                     {
                         retryAfter = wait;
+                        refusedBy = limit.Key;
                     }
                 }
 

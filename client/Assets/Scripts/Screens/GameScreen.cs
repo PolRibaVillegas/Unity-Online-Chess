@@ -19,8 +19,13 @@ namespace ChessClient.Screens
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
     {
-        // Space around the board, in squares, for the coordinates.
-        private const float Margin = 0.8f;
+        // Space around the board, in squares. The coordinates are at the sides and below it, and a
+        // player bar is above it and another one below the coordinates.
+        private const float SideMargin = 0.8f;
+        private const float TopMargin = 0.8f;
+        private const float BottomMargin = 1.4f;
+        private const float TopBarDistance = 0.1f;
+        private const float BottomBarDistance = 0.7f;
         private const double SecondsPerPlayer = 5 * 60;
 
         [Tooltip("Debug only: start from this position. Leave empty for a normal game.")]
@@ -32,6 +37,10 @@ namespace ChessClient.Screens
         private Camera _camera;
         private RectTransform _canvas;
         private GameHud _hud;
+        private PlayerBar _topBar;
+        private PlayerBar _bottomBar;
+        private string _whiteName = "White";
+        private string _blackName = "Black";
         private LocalClock _clock;
         private int _firstMoveNumber;
 
@@ -80,10 +89,13 @@ namespace ChessClient.Screens
             _game = match == null ? CreateGame() : GameState.NewGame();
             _firstMoveNumber = _game.FullmoveNumber;
 
+            HiveBackground.CreateBehindBoard(_camera);
             _boardView = new GameObject(nameof(BoardView)).AddComponent<BoardView>();
             _boardView.Build(_game.Board.Width, _game.Board.Height);
 
             _canvas = UiFactory.CreateCanvas("Canvas");
+            _topBar = new PlayerBar(_canvas, _game.Board.Width);
+            _bottomBar = new PlayerBar(_canvas, _game.Board.Width);
             if (match == null) StartLocalGame();
             else StartOnlineMatch(app, match);
         }
@@ -91,7 +103,7 @@ namespace ChessClient.Screens
         private void StartLocalGame()
         {
             var topLeft = new Vector2(0f, 1f);
-            UiFactory.CreateButton(_canvas, "Flip board", topLeft, new Vector2(30f, -30f), _boardView.Flip);
+            UiFactory.CreateButton(_canvas, "Flip board", topLeft, new Vector2(30f, -30f), FlipBoard);
             UiFactory.CreateButton(_canvas, "Back to menu", topLeft, new Vector2(30f, -120f), AppFlow.Instance.GoToMain);
 
             _hud = new GameHud(_canvas);
@@ -122,9 +134,10 @@ namespace ChessClient.Screens
 
             PlayerSession me = app.Session;
             string myName = me == null ? "You" : me.Username + " (Elo " + me.Elo + ")";
-            UiFactory.CreateLabel(
-                _canvas, myName + "  vs  " + match.OpponentName + " (Elo " + match.OpponentElo + ")", 36f,
-                new Vector2(0.5f, 1f), new Vector2(0f, -30f), new Vector2(1000f, 80f));
+            string opponentName = match.OpponentName + " (Elo " + match.OpponentElo + ")";
+            bool amWhite = _online.MyColor == PlayerColor.White;
+            _whiteName = amWhite ? myName : opponentName;
+            _blackName = amWhite ? opponentName : myName;
             _hud = new GameHud(_canvas);
             // Made before any dialog is opened, so the dialogs cover it.
             _offerBox = CreateOfferBox();
@@ -154,6 +167,7 @@ namespace ChessClient.Screens
             _controller.Refresh();
             _hud.ShowText(OnlineGameTexts.Status(_online));
             if (_online.Position != null) _hud.ShowMoves(_online.Position.History, _online.FirstMoveNumber);
+            ShowPlayers(_online.Position);
             ShowOnlineClocks();
 
             _resignButton.gameObject.SetActive(!over);
@@ -215,9 +229,9 @@ namespace ChessClient.Screens
             if (away != null)
             {
                 _opponentAway.text = away;
-                // Above the draw offer box when both are shown (it is 280 high, 30 from the bottom).
+                // Above the draw offer box when both are shown (it is 290 high, 30 from the bottom).
                 _opponentAwayBox.anchoredPosition =
-                    new Vector2(30f, _offerBox.activeSelf ? 320f : 30f);
+                    new Vector2(30f, _offerBox.activeSelf ? 330f : 30f);
             }
 
             if (_reconnectOverlay == null) return;
@@ -244,15 +258,14 @@ namespace ChessClient.Screens
         private GameObject CreateOfferBox()
         {
             var bottomLeft = Vector2.zero;
-            Image box = UiFactory.CreatePanel(
-                _canvas, "Draw offer", bottomLeft, new Vector2(30f, 30f), new Vector2(360f, 280f));
-            box.color = new Color(0.25f, 0.27f, 0.31f);
+            Image box = UiFactory.CreateFrame(
+                _canvas, "Draw offer", bottomLeft, new Vector2(30f, 30f), new Vector2(360f, 290f));
 
             var rect = (RectTransform)box.transform;
             var center = new Vector2(0.5f, 0.5f);
             UiFactory.CreateLabel(
                 rect, OnlineGameTexts.OpponentOffersDraw, 34f, center, new Vector2(0f, 80f),
-                new Vector2(340f, 100f));
+                new Vector2(340f, 100f)).color = Theme.Accent;
             UiFactory.CreateButton(
                 rect, OnlineGameTexts.Accept, center, new Vector2(0f, -15f), () => _online.AcceptDraw());
             UiFactory.CreateButton(
@@ -265,14 +278,13 @@ namespace ChessClient.Screens
         // In the bottom-left corner, which is free unless the opponent offers a draw.
         private RectTransform CreateOpponentAwayBox()
         {
-            Image box = UiFactory.CreatePanel(
+            Image box = UiFactory.CreateFrame(
                 _canvas, "Opponent away", Vector2.zero, new Vector2(30f, 30f), new Vector2(360f, 130f));
-            box.color = new Color(0.25f, 0.27f, 0.31f);
 
             var rect = (RectTransform)box.transform;
             _opponentAway = UiFactory.CreateLabel(
                 rect, "", 32f, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(340f, 120f));
-            _opponentAway.color = new Color(1f, 0.75f, 0.3f);
+            _opponentAway.color = Theme.Accent;
 
             box.gameObject.SetActive(false);
             return rect;
@@ -379,6 +391,31 @@ namespace ChessClient.Screens
             UpdateClock();
             _hud.ShowStatus(_game);
             _hud.ShowMoves(_game.History, _firstMoveNumber);
+            ShowPlayers(_game);
+        }
+
+        private void FlipBoard()
+        {
+            _boardView.Flip();
+            ShowPlayers(_game);
+        }
+
+        // Each bar is on the same side as its player's pieces. The position is null until the
+        // server has sent it.
+        private void ShowPlayers(GameState position)
+        {
+            MaterialBalance balance = position == null ? null : new MaterialBalance(position.Board);
+            PlayerColor bottom = _boardView.Orientation;
+            ShowPlayer(_bottomBar, bottom, balance);
+            ShowPlayer(_topBar, bottom.Opponent(), balance);
+        }
+
+        private void ShowPlayer(PlayerBar bar, PlayerColor color, MaterialBalance balance)
+        {
+            string name = color == PlayerColor.White ? _whiteName : _blackName;
+            bar.Show(
+                name, balance?.ExtraPieces(color) ?? Array.Empty<PieceType>(), color.Opponent(),
+                balance?.Lead(color) ?? 0);
         }
 
         // Real time, so the clock stays correct if the window loses focus and Unity pauses.
@@ -389,14 +426,27 @@ namespace ChessClient.Screens
 
         private void LateUpdate()
         {
-            if (_game == null || _camera == null) return;
+            if (_topBar == null || _camera == null) return;
 
-            float halfWidth = _game.Board.Width / 2f + Margin;
-            float halfHeight = _game.Board.Height / 2f + Margin;
+            float boardTop = _game.Board.Height / 2f;
+            float halfWidth = _game.Board.Width / 2f + SideMargin;
+            float halfHeight = boardTop + (TopMargin + BottomMargin) / 2f;
 
             // The share of the screen width left for the board between the two side columns.
             float free = Mathf.Max(0.2f, 1f - 2f * GameHud.SideWidth / _canvas.rect.width);
             _camera.orthographicSize = Mathf.Max(halfHeight, halfWidth / (_camera.aspect * free));
+
+            // More space is needed below the board than above it.
+            float middle = (TopMargin - BottomMargin) / 2f;
+            Vector3 position = _camera.transform.position;
+            _camera.transform.position = new Vector3(position.x, middle, position.z);
+
+            // The bars are on the canvas, so they are moved to where the camera shows the board.
+            float squareSize = _canvas.rect.height / (2f * _camera.orthographicSize);
+            float topBar = boardTop + TopBarDistance + PlayerBar.Height / 2f;
+            float bottomBar = -boardTop - BottomBarDistance - PlayerBar.Height / 2f;
+            _topBar.Place(new Vector2(0f, (topBar - middle) * squareSize), squareSize);
+            _bottomBar.Place(new Vector2(0f, (bottomBar - middle) * squareSize), squareSize);
         }
 
         private GameState CreateGame()

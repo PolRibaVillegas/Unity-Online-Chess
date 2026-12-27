@@ -1,18 +1,18 @@
 using Chess.Core;
+using ChessClient.UI;
 using TMPro;
 using UnityEngine;
 
 namespace ChessClient.Views
 {
-    /// <summary>Placeholder piece: a colored disc with the piece letter.</summary>
+    /// <summary>
+    /// A piece: its image, or a colored disc with its letter for a piece type that has no image yet.
+    /// </summary>
     public sealed class PieceView : MonoBehaviour
     {
-        private const float Diameter = 0.78f;
+        private const float DiscDiameter = 0.78f;
 
-        private static readonly Color WhiteFill = new Color(0.96f, 0.96f, 0.93f);
-        private static readonly Color BlackFill = new Color(0.13f, 0.13f, 0.15f);
-
-        private SpriteRenderer _disc;
+        private SpriteRenderer _shape;
         private TextMeshPro _letter;
 
         public static PieceView Create(Transform parent, int sortingOrder)
@@ -21,16 +21,15 @@ namespace ChessClient.Views
             host.transform.SetParent(parent, false);
             var view = host.AddComponent<PieceView>();
 
-            var disc = new GameObject("Disc");
-            disc.transform.SetParent(host.transform, false);
-            disc.transform.localScale = new Vector3(Diameter, Diameter, 1f);
-            view._disc = disc.AddComponent<SpriteRenderer>();
-            view._disc.sprite = PlaceholderSprites.Disc;
-            view._disc.sortingOrder = sortingOrder;
+            var shape = new GameObject("Shape");
+            shape.transform.SetParent(host.transform, false);
+            view._shape = shape.AddComponent<SpriteRenderer>();
+            view._shape.sortingOrder = sortingOrder;
 
             var letter = new GameObject("Letter");
             letter.transform.SetParent(host.transform, false);
             view._letter = letter.AddComponent<TextMeshPro>();
+            view._letter.font = GameFont.Asset;
             view._letter.rectTransform.sizeDelta = Vector2.one;
             view._letter.alignment = TextAlignmentOptions.Center;
             view._letter.fontSize = 5f;
@@ -47,9 +46,17 @@ namespace ChessClient.Views
             gameObject.SetActive(piece != null);
             if (piece == null) return;
 
+            Sprite image = PieceSprites.Find(piece.Type, piece.Color);
             bool isWhite = piece.Color == PlayerColor.White;
-            _disc.color = isWhite ? WhiteFill : BlackFill;
-            _letter.color = isWhite ? BlackFill : WhiteFill;
+            float size = image != null ? 1f : DiscDiameter;
+
+            _shape.sprite = image != null ? image : PlaceholderSprites.Disc;
+            // The images have their own color.
+            _shape.color = image != null ? Color.white : isWhite ? Theme.WhitePiece : Theme.BlackPiece;
+            _shape.transform.localScale = new Vector3(size, size, 1f);
+
+            _letter.gameObject.SetActive(image == null);
+            _letter.color = isWhite ? Theme.BlackPiece : Theme.WhitePiece;
             _letter.text = piece.Type.Letter.ToString();
         }
     }

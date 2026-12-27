@@ -19,6 +19,7 @@ namespace ChessClient.Net
         public const string CodeExpired = "The code expired. Send a new one.";
         public const string NoActiveCode = "This code can no longer be used. Send a new one.";
         public const string TooManyAttempts = "Too many wrong tries. Send a new code.";
+        public const string EmailFailed = "The email could not be sent. Try again in a minute.";
         public const string Unreachable = "Could not reach the server. Check that it is running, then try again.";
         public const string TimedOut = "The server did not answer in time. Try again.";
         public const string Unexpected = "The server sent an unexpected reply. Try again.";
@@ -37,11 +38,12 @@ namespace ChessClient.Net
             return $"Too many requests. Try again in {Wait(TimeSpan.FromSeconds(retryAfterSeconds.Value))}.";
         }
 
-        /// <summary>A wait, rounded up, such as "42 s" or "12 min".</summary>
+        /// <summary>A wait, rounded up, such as "42 s", "12 min" or "5 h".</summary>
         public static string Wait(TimeSpan time)
         {
             int seconds = (int)Math.Ceiling(time.TotalSeconds);
-            return seconds <= 60 ? $"{seconds} s" : $"{(seconds + 59) / 60} min";
+            if (seconds <= 60) return $"{seconds} s";
+            return seconds <= 3600 ? $"{(seconds + 59) / 60} min" : $"{(seconds + 3599) / 3600} h";
         }
 
         /// <summary>Time on the countdown, such as "4:00". It shows 0:00 only when nothing is left.</summary>
@@ -62,6 +64,7 @@ namespace ChessClient.Net
             {
                 case AuthErrorCodes.InvalidEmail: return InvalidEmail;
                 case AuthErrorCodes.RateLimited: return RateLimited(error.RetryAfterSeconds);
+                case AuthErrorCodes.EmailFailed: return EmailFailed;
                 case AuthErrorCodes.InvalidCode: return WrongCode(error.AttemptsLeft);
                 case AuthErrorCodes.CodeExpired: return CodeExpired;
                 case AuthErrorCodes.NoActiveCode: return NoActiveCode;

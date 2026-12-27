@@ -4,7 +4,9 @@ A server-authoritative online chess game for Windows, built with Unity and a cus
 
 Players log in, see their username and Elo on a main screen, and search for a game. When two players are searching, the server creates a match with 5 minutes per player and assigns colors at random. When the game ends, the server updates both Elo ratings and the players return to the main screen.
 
-This is a learning project. The architecture is meant to be reusable later for a custom chess-like game with different pieces. Art is out of scope (colored squares and placeholder pieces).
+This is a learning project. The architecture is meant to be reusable later for a custom chess-like game with different pieces.
+
+The plan was to leave art out and spend all the effort on the server, the rules and the network code. That changed in the last phase: once the game worked and friends were about to play it, a clear and consistent look made it more inviting, easier to read during a match and better to show as a finished project. The visuals came last on purpose, so they never held back the rest. They are described in [Look](#look).
 
 The full plan, with decisions, protocol draft and per-phase definitions of done, is in [`docs/UnityOnlineChess_Roadmap.md`](docs/UnityOnlineChess_Roadmap.md).
 
@@ -22,7 +24,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 7 | Disconnection and reconnection | Done |
 | 8 | Elo and persistence | Done |
 | 9 | Hardening and testing | Done |
-| 10 | Deployment and distribution | Next |
+| 10 | Deployment and distribution | Done |
 
 ## Tech stack
 
@@ -107,7 +109,24 @@ If the server is killed while applying a migration, the next start can wait fore
 
 ### Login
 
-The login endpoints are described in [`docs/protocol.md`](docs/protocol.md). In development no email is sent: the server prints it, with the code, in its console. A real email sender must replace this before others play (Phase 10). Lifetimes and rate limits are in the `Auth` section of `appsettings.json`. Restarting the server clears the rate limits.
+The login endpoints are described in [`docs/protocol.md`](docs/protocol.md). In development no email is sent: the server prints it, with the code, in its console. Outside development it refuses to start like this, because anyone who sees the log could use the codes. Lifetimes and rate limits are in the `Auth` section of `appsettings.json`. Restarting the server clears the rate limits.
+
+### Real emails
+
+`dotnet run --project src/Chess.Server -- --Email:Sender=Gmail` emails the codes through a Gmail account. Use an account made only for the game. It needs 2-Step Verification and an app password (`https://myaccount.google.com/apppasswords`).
+
+Store both values once as environment variables of your Windows user: press the Windows key, search for "environment variables", open **Edit environment variables for your account** and add these with **New...** in the upper list:
+
+| Name | Value |
+|---|---|
+| `Email__Address` | the Gmail address |
+| `Email__Password` | the 16-letter app password, with or without spaces |
+
+Only windows opened afterwards see them, so start the server from a new PowerShell window. They are never written to a file of the repository. The password can be cancelled at any time on the same Google page.
+
+If an email cannot be sent, the player is told and the server log says why. "Authentication Required" means that Gmail did not accept the address or the app password. The server sends at most 100 codes in 24 hours (`Auth:MaxCodeRequestsPerDay`); restarting it clears the count.
+
+The hidden headers of each email ("Show original" in Gmail) show the name of the server's PC and its public IP address. Only let people you trust use a server that runs at home.
 
 ### Open the client
 
@@ -124,7 +143,7 @@ To start from a specific position while testing, set **Start Fen** on the `GameS
 
 The game starts on the login screen, so the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with a button to reconnect. The local game is reached from the Main screen. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
 
-The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\DefaultCompany\client\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
+The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\Themed\Unity Online Chess\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
 
 To play an online match, log in as two different users (for example, one in the editor and one in a build) and press **Find match** on both. The server decides every move, the clocks and the result. For quick tests, the server can start matches from a chosen position or with less time: see [`docs/protocol.md`](docs/protocol.md).
 
@@ -132,7 +151,67 @@ If a connection is lost during a match, the game keeps the board and reconnects 
 
 To make a Windows build, choose `client/Builds/` as the output folder, which Git ignores. A build can modify files under `client/Assets` and `client/ProjectSettings`, so check the differences before committing them.
 
-To play from another machine on the same network, start the server with `dotnet run --project src/Chess.Server -- --urls=http://0.0.0.0:5260`, and the build with `client.exe -server <server's IPv4 address>:5260` (for testing; Phase 10 replaces it with a configuration file). A saved login is kept per server address. The Phase 7 checklist, [`docs/manual-tests/phase-7.md`](docs/manual-tests/phase-7.md), has the full steps.
+To play from another machine on the same network, start the server with `dotnet run --project src/Chess.Server -- --urls=http://0.0.0.0:5260`, and give the build the address `<server's IPv4 address>:5260`, as described below. The Phase 7 checklist, [`docs/manual-tests/phase-7.md`](docs/manual-tests/phase-7.md), has the full steps.
+
+### Play over the internet
+
+A free Cloudflare Quick Tunnel gives the server on your PC a temporary public `https` address. It needs `cloudflared` (`winget install --id Cloudflare.cloudflared --exact`) and the two email variables from "Real emails". Use two PowerShell windows, opened from the Start menu, and leave both open while people play.
+
+1. In the repository folder, start the server. The `public` profile sends real emails and runs outside development, so visitors never see internal error details:
+
+   ```powershell
+   dotnet run --project src/Chess.Server --launch-profile public
+   ```
+
+2. In the second window, start the tunnel:
+
+   ```powershell
+   cloudflared tunnel --url http://localhost:5260
+   ```
+
+3. Copy the address it prints, `https://<some-words>.trycloudflare.com`. In a third window, make the zip for the players; it asks for the address:
+
+   ```powershell
+   .\tools\release\New-Release.ps1
+   ```
+
+   It takes the build in `client/Builds/UnityOnlineChess`, adds a `server.txt` with the address and the instructions in `tools/release/README.txt`, and writes `client/Builds/UnityOnlineChess-<version>.zip`. Players who already have the game only change their `server.txt` (next section).
+
+The address changes every time the tunnel starts, so players then need the new one and must log in again. Restarting only the server keeps it. Anyone who has the address can reach the server, and Cloudflare does not guarantee that the tunnel stays up. Ctrl+C in the tunnel's window closes it. The full test is in [`docs/manual-tests/phase-10.md`](docs/manual-tests/phase-10.md).
+
+### Server address of the client
+
+A build looks for the server in this order:
+
+1. The command line: `& ".\Unity Online Chess.exe" -server <address>` in PowerShell, from the build's folder.
+2. The file `server.txt` in the same folder as the `.exe`. A build does not create it. It holds only the address, on one line.
+3. `localhost:5260`.
+
+The Unity editor ignores the file. An address is written in one of two ways:
+
+- `https://chess.example.com`, with a port if it is not 443: encrypted (`https` and `wss`), for a server behind a tunnel or proxy.
+- `192.168.1.20:5260` or `192.168.1.20`: not encrypted, for this PC and the local network. The default port is 5260.
+
+If the address is not valid, the login screen says so and nobody can log in until it is corrected and the game restarted. A saved login is kept per server address.
+
+The version shown in the corner of the login and main screens is **Edit > Project Settings > Player > Version**.
+
+### Look
+
+- **Colors:** all in `client/Assets/Scripts/UI/Theme.cs`. The scene cameras hold their own copy of the background color.
+- **Piece images:** `client/Assets/Resources/Sprites/Pieces/`, one PNG per piece and color, named `white-<id>.png` or `black-<id>.png` with the `PieceType` id (`white-pawn.png`). To change one, replace the file and keep its name; any square size works. `PieceImageImport` sets Unity's import settings.
+- **A piece without an image** is shown as a disc with its letter, so a new piece type can be played before it is drawn. All the standard pieces have one, which `PieceImageTests` checks.
+- **Drawing script:** the images were made for this project, with no outside art. This draws all 12 again and overwrites them:
+
+  ```powershell
+  .\tools\art\Draw-Pieces.ps1
+  ```
+
+- **Icon:** `client/Assets/Icon/GameIcon.png`, drawn by `tools/art/Draw-Icon.ps1` and chosen in **Edit > Project Settings > Player > Default Icon**. The choice is saved in `ProjectSettings.asset`, so commit it before a build.
+- **Player bars:** above and below the board (`PlayerBar`), with the pieces each player has more of and the lead in points. `MaterialBalance` compares what is on the board, so a promoted pawn counts as its new piece. A new piece type needs its points there.
+- **Font:** Oxanium, by the Oxanium Project Authors, under the SIL Open Font License. It is in `client/Assets/Resources/Fonts/` with its license, which also goes in the zip for the players. `GameFont` chooses it for every text.
+- **Buttons:** long hexagons, all made by `UiFactory.CreateButton`.
+- **Hive:** drawn by code (`HiveBackground`): behind the menus, and darker behind the board. The promotion cells (`PromotionPicker`) are too.
 
 ### Tests
 

@@ -1,3 +1,5 @@
+using ChessClient.App;
+using ChessClient.Views;
 using TMPro;
 using UnityEngine;
 using UnityEngine.Events;
@@ -8,11 +10,14 @@ using UnityEngine.UI;
 namespace ChessClient.UI
 {
     /// <summary>
-    /// Builds the simple placeholder UI from code, so the scenes need no manual wiring.
+    /// Builds the simple UI from code, in the colors of <see cref="Theme"/>, so the scenes need no manual wiring.
     /// </summary>
     public static class UiFactory
     {
         private static readonly Vector2 ReferenceResolution = new Vector2(1920f, 1080f);
+
+        // PlaceholderSprites.LongHexagon has these proportions.
+        private static readonly Vector2 ButtonSize = new Vector2(320f, 70f);
 
         public static RectTransform CreateCanvas(string name)
         {
@@ -75,8 +80,10 @@ namespace ChessClient.UI
             contentRect.offsetMax = Vector2.zero;
 
             label = content.AddComponent<TextMeshProUGUI>();
+            label.font = GameFont.Asset;
             label.text = "";
             label.fontSize = 32f;
+            label.color = Theme.Text;
             label.alignment = TextAlignmentOptions.TopLeft;
             label.margin = new Vector4(20f, 10f, 20f, 10f);
             label.raycastTarget = false;
@@ -99,27 +106,94 @@ namespace ChessClient.UI
             Place((RectTransform)host.transform, parent, anchor, position, size);
 
             var label = host.AddComponent<TextMeshProUGUI>();
+            label.font = GameFont.Asset;
             label.text = text;
             label.fontSize = fontSize;
+            label.color = Theme.Text;
             label.alignment = TextAlignmentOptions.Center;
             label.raycastTarget = false;
             return label;
         }
 
+        /// <summary>The version of the game, small, in the bottom right corner.</summary>
+        public static void CreateVersionLabel(RectTransform canvas)
+        {
+            TextMeshProUGUI label = CreateLabel(
+                canvas, "Version " + Application.version, 24f,
+                new Vector2(1f, 0f), new Vector2(-20f, 20f), new Vector2(300f, 40f));
+            label.alignment = TextAlignmentOptions.MidlineRight;
+            label.alpha = 0.6f;
+        }
+
+        /// <summary>A honey outline with cut corners. What is behind it can be seen.</summary>
+        public static Image CreateFrame(
+            RectTransform parent, string name, Vector2 anchor, Vector2 position, Vector2 size)
+        {
+            // Its image has 2 pixels for each unit of the canvas, to be sharp on big screens.
+            const float pixelsPerUnit = 2f;
+            Image frame = CreatePanel(parent, name, anchor, position, size);
+            frame.sprite = PlaceholderSprites.Frame;
+            frame.type = Image.Type.Sliced;
+            frame.pixelsPerUnitMultiplier = pixelsPerUnit * 100f / frame.sprite.pixelsPerUnit;
+            frame.color = Theme.Button;
+            frame.raycastTarget = false;
+            return frame;
+        }
+
+        /// <summary>A long hexagon with a text, which gets smaller if it does not fit.</summary>
         public static Button CreateButton(
             RectTransform parent, string text, Vector2 anchor, Vector2 position, UnityAction onClick)
         {
-            var size = new Vector2(320f, 70f);
             var host = new GameObject(text + " Button", typeof(RectTransform), typeof(Image), typeof(Button));
             var rect = (RectTransform)host.transform;
-            Place(rect, parent, anchor, position, size);
+            Place(rect, parent, anchor, position, ButtonSize);
 
             var button = host.GetComponent<Button>();
-            button.targetGraphic = host.GetComponent<Image>();
+            var image = host.GetComponent<Image>();
+            image.sprite = PlaceholderSprites.LongHexagon;
+            image.color = Theme.Button;
+            image.alphaHitTestMinimumThreshold = 0.5f;
+            button.targetGraphic = image;
             button.onClick.AddListener(onClick);
 
             var center = new Vector2(0.5f, 0.5f);
-            CreateLabel(rect, text, 32f, center, Vector2.zero, size).color = Color.black;
+            // The points at both sides are too narrow for text.
+            var textSize = new Vector2(ButtonSize.x - 40f, ButtonSize.y);
+            TextMeshProUGUI label = CreateLabel(rect, text, 32f, center, Vector2.zero, textSize);
+            label.color = Theme.Background;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 20f;
+            label.fontSizeMax = 32f;
+            return button;
+        }
+
+        /// <summary>
+        /// Closes the game, from the bottom left corner. The game covers the screen, so there is no
+        /// window button for it.
+        /// </summary>
+        public static void CreateExitButton(RectTransform canvas) =>
+            CreateButton(canvas, "Exit game", Vector2.zero, new Vector2(30f, 30f), AppFlow.Quit);
+
+        /// <summary>The width of a hexagon that has a corner at the top.</summary>
+        public static float HexagonWidth(float height) => height * Mathf.Sqrt(3f) / 2f;
+
+        /// <summary>
+        /// An empty button in the shape of <see cref="PlaceholderSprites.Hexagon"/>. The corners of
+        /// its rectangle, which overlap the next cells, do not take clicks.
+        /// </summary>
+        public static Button CreateHexagonButton(
+            RectTransform parent, string name, Vector2 anchor, Vector2 position, float height, Color color,
+            UnityAction onClick)
+        {
+            Image image = CreatePanel(parent, name + " Button", anchor, position, new Vector2(height, height));
+            image.sprite = PlaceholderSprites.Hexagon;
+            image.color = color;
+            image.alphaHitTestMinimumThreshold = 0.5f;
+
+            var button = image.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            button.onClick.AddListener(onClick);
             return button;
         }
 
@@ -130,6 +204,7 @@ namespace ChessClient.UI
             var host = new GameObject(name, typeof(RectTransform), typeof(Image));
             // Inactive until everything is wired, so the field does not start up half built.
             host.SetActive(false);
+            host.GetComponent<Image>().color = Theme.Text;
             var rect = (RectTransform)host.transform;
             Place(rect, parent, anchor, position, size);
 
@@ -139,9 +214,10 @@ namespace ChessClient.UI
 
             TextMeshProUGUI placeholder = CreateInputText(areaRect, "Placeholder");
             placeholder.text = hint;
-            placeholder.color = new Color(0f, 0f, 0f, 0.4f);
+            placeholder.color = Theme.Background;
+            placeholder.alpha = 0.5f;
             TextMeshProUGUI text = CreateInputText(areaRect, "Text");
-            text.color = Color.black;
+            text.color = Theme.Background;
 
             var field = host.AddComponent<TMP_InputField>();
             field.targetGraphic = host.GetComponent<Image>();
@@ -151,7 +227,7 @@ namespace ChessClient.UI
             field.pointSize = text.fontSize;
             field.lineType = TMP_InputField.LineType.SingleLine;
             field.customCaretColor = true;
-            field.caretColor = Color.black;
+            field.caretColor = Theme.Background;
             field.caretWidth = 2;
 
             host.SetActive(true);
@@ -164,13 +240,15 @@ namespace ChessClient.UI
             Stretch((RectTransform)host.transform, parent, Vector2.zero);
 
             var label = host.AddComponent<TextMeshProUGUI>();
+            label.font = GameFont.Asset;
             label.fontSize = 32f;
             label.alignment = TextAlignmentOptions.MidlineLeft;
             label.raycastTarget = false;
             return label;
         }
 
-        private static void Stretch(RectTransform rect, RectTransform parent, Vector2 padding)
+        /// <summary>Puts the object into its parent and makes it fill it, except for the padding.</summary>
+        public static void Stretch(RectTransform rect, RectTransform parent, Vector2 padding)
         {
             rect.SetParent(parent, false);
             rect.anchorMin = Vector2.zero;

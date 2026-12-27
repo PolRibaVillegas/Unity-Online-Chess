@@ -41,6 +41,13 @@ internal sealed record StressOptions
 /// </summary>
 internal static class StressTest
 {
+    // The bots get their sessions from the database, so nothing here sends an email.
+    private sealed class NoEmails : IEmailSender
+    {
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken) =>
+            throw new NotSupportedException("The stress test sends no emails.");
+    }
+
     private const double MoveLimit99 = 100;
     private const double MoveLimit = 1000;
 
@@ -61,10 +68,13 @@ internal static class StressTest
                     // The build copies the server's appsettings.json next to this program.
                     "--contentRoot=" + AppContext.BaseDirectory,
                     "--urls=http://127.0.0.1:0",
-                    "--Database:Path=" + database
+                    "--Database:Path=" + database,
+                    // All the bots share this computer's address.
+                    "--WebSocket:MaxConnectionsPerAddress=1000"
                 },
-                services => services.AddLogging(logging =>
-                    logging.ClearProviders().AddProvider(new FailureLogs(stats))));
+                services => services
+                    .AddSingleton<IEmailSender, NoEmails>()
+                    .AddLogging(logging => logging.ClearProviders().AddProvider(new FailureLogs(stats))));
             using MeterListener listener = Listen(app, stats);
             app.Services.GetRequiredService<Matchmaker>().ResultDecided += over => stats.ServerDecided(over.MatchId);
             await app.StartAsync();

@@ -2,7 +2,7 @@ namespace Chess.Server.Auth;
 
 /// <summary>
 /// For development: writes each email to the server log instead of sending it. Anyone who can read
-/// the log can use the codes, so a real sender must replace it before others play (Phase 10).
+/// the log can use the codes, so <see cref="EmailSetup"/> only allows it in development.
 /// </summary>
 internal sealed class ConsoleEmailSender : IEmailSender
 {

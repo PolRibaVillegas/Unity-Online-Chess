@@ -88,6 +88,7 @@ namespace ChessClient.Game
 
             _picker.Open(
                 game.Variant.PromotionTypes,
+                game.SideToMove,
                 choice => Apply(new Move(from, to, choice)),
                 () => Select(null));
         }

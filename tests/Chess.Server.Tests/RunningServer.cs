@@ -33,7 +33,11 @@ internal sealed class RunningServer : IAsyncDisposable
 
     private async Task RunAsync(params string[] moreArgs)
     {
-        WebApplication app = ServerApp.Create(_args.Concat(moreArgs).ToArray(), _configureServices);
+        WebApplication app = ServerApp.Create(_args.Concat(moreArgs).ToArray(), services =>
+        {
+            RecordingEmailSender.Use(services);
+            _configureServices?.Invoke(services);
+        });
         _app = app;
         Connections = app.Services.GetRequiredService<ConnectionManager>();
         Queue = app.Services.GetRequiredService<MatchmakingQueue>();
@@ -92,15 +96,20 @@ internal sealed class RunningServer : IAsyncDisposable
             "--WebSocket:HeartbeatTimeout=" + heartbeatTimeout,
             "--WebSocket:AuthenticationTimeout=" + authenticationTimeout,
             "--WebSocket:CloseTimeout=00:00:02",
-            "--WebSocket:MaxMessageBytes=8192"
+            "--WebSocket:MaxMessageBytes=8192",
+            // Only the tests about this pause want it.
+            "--Matchmaking:TimeBetweenMatches=00:00:00"
         }.Concat(settings.Select(setting => "--" + setting)).ToArray(), configureServices);
         await server.RunAsync();
         return server;
     }
 
-    public async Task<ClientWebSocket> ConnectAsync()
+    /// <param name="forwardedFor">An "X-Forwarded-For" header, as a proxy on this machine would send.</param>
+    public async Task<ClientWebSocket> ConnectAsync(string? forwardedFor = null)
     {
         var client = new ClientWebSocket();
+        client.Options.CollectHttpResponseDetails = true;
+        if (forwardedFor != null) client.Options.SetRequestHeader("X-Forwarded-For", forwardedFor);
         using var timeout = TestClient.Timeout();
         await client.ConnectAsync(SocketAddress, timeout.Token);
         return client;

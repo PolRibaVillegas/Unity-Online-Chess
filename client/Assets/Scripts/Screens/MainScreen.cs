@@ -30,6 +30,7 @@ namespace ChessClient.Screens
         private void Start()
         {
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
+            HiveBackground.Create(canvas);
             var center = new Vector2(0.5f, 0.5f);
 
             _who = UiFactory.CreateLabel(canvas, "", 48f, center, new Vector2(0f, 260f), new Vector2(900f, 100f));
@@ -44,9 +45,11 @@ namespace ChessClient.Screens
                 canvas, MatchmakingTexts.FindMatch, center, new Vector2(0f, 20f), OnMainButton);
             _mainButtonLabel = _mainButton.GetComponentInChildren<TextMeshProUGUI>();
             _localButton = UiFactory.CreateButton(
-                canvas, "Play local game", center, new Vector2(0f, -80f), AppFlow.Instance.GoToGame);
-            UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -180f), AppFlow.Instance.LogOut);
+                canvas, "Play local game", center, new Vector2(0f, -70f), AppFlow.Instance.GoToGame);
+            UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -160f), AppFlow.Instance.LogOut);
+            UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -250f), AppFlow.Quit);
             ConnectionPanel.Create(canvas);
+            UiFactory.CreateVersionLabel(canvas);
 
             // These objects outlive this screen, so OnDestroy removes the handlers.
             _matchmaking = AppFlow.Instance.Matchmaking;

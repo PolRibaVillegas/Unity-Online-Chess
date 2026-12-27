@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using ChessClient.App;
 using ChessClient.Screens;
+using ChessClient.UI;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -68,7 +69,7 @@ namespace ChessClient.EditorTools
             camera.orthographic = true;
             camera.orthographicSize = 5f;
             camera.clearFlags = CameraClearFlags.SolidColor;
-            camera.backgroundColor = new Color(0.16f, 0.18f, 0.21f);
+            camera.backgroundColor = Theme.Background;
         }
 
         // The URP 2D renderer lights sprites, so the board gets a plain global light.

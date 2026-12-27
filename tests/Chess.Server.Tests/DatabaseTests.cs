@@ -143,7 +143,7 @@ public sealed class DatabaseTests : IDisposable
 
     private async Task<WebApplication> StartServerAsync()
     {
-        WebApplication app = ServerApp.Create(new[] { "--urls=http://127.0.0.1:0", _database.ServerArgument });
+        WebApplication app = ServerApp.Create(new[] { "--urls=http://127.0.0.1:0", _database.ServerArgument }, RecordingEmailSender.Use);
         await app.StartAsync();
         return app;
     }

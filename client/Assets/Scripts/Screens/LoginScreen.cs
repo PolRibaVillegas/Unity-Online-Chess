@@ -36,6 +36,7 @@ namespace ChessClient.Screens
         private void Start()
         {
             RectTransform canvas = UiFactory.CreateCanvas("Canvas");
+            HiveBackground.Create(canvas);
             var center = new Vector2(0.5f, 0.5f);
             var wide = new Vector2(1200f, 60f);
 
@@ -59,6 +60,11 @@ namespace ChessClient.Screens
             _resendWait = UiFactory.CreateLabel(canvas, "", 28f, center, new Vector2(0f, -240f), wide);
             _message = UiFactory.CreateLabel(
                 canvas, "", 32f, center, new Vector2(0f, -340f), new Vector2(1400f, 120f));
+
+            // It can repeat text from the configuration file.
+            _message.richText = false;
+            UiFactory.CreateVersionLabel(canvas);
+            UiFactory.CreateExitButton(canvas);
 
             _notice = AppFlow.Instance.TakeLoginNotice();
             _flow = new LoginFlow(AppFlow.Instance.Auth);
@@ -87,7 +93,7 @@ namespace ChessClient.Screens
         private void Submit()
         {
             // Enter reaches this even while the button is disabled; the flow ignores what is not allowed.
-            if (_flow.Busy) return;
+            if (_flow.Busy || AppFlow.Instance.ServerProblem != null) return;
 
             switch (_flow.Step)
             {
@@ -162,7 +168,9 @@ namespace ChessClient.Screens
             if (_flow == null) return;
 
             LoginStep step = _flow.Step;
-            bool busy = _flow.Busy;
+            // Without a valid server address nothing can be sent, so the input stays disabled.
+            string serverProblem = AppFlow.Instance.ServerProblem;
+            bool busy = _flow.Busy || serverProblem != null;
             bool onEmail = step == LoginStep.Email;
 
             _email.gameObject.SetActive(onEmail);
@@ -201,7 +209,7 @@ namespace ChessClient.Screens
                 : "You can send a new code in " + LoginTexts.Wait(_flow.ResendWait);
 
             // The notice about the last login stays until the player does something.
-            _message.text = _notice ?? _flow.Message;
+            _message.text = serverProblem ?? _notice ?? _flow.Message;
         }
     }
 }

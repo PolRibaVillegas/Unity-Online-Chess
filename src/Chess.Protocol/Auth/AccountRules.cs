@@ -34,9 +34,9 @@ namespace Chess.Protocol.Auth
 
             foreach (char c in email)
             {
-                // Printable ASCII without spaces, and nothing that separates addresses in a mail header.
-                if (c <= ' ' || c > '~' || c == ',' || c == ';' || c == '<' || c == '>' || c == '"')
-                    return false;
+                // Printable ASCII without spaces, and nothing with a special meaning in a mail header:
+                // "me(1)@example.com" is delivered to me@example.com, but would count as another address.
+                if (c <= ' ' || c > '~' || ",;:<>()[]\\\"".IndexOf(c) >= 0) return false;
             }
 
             int at = email.IndexOf('@');

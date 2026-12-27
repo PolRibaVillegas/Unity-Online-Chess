@@ -19,6 +19,12 @@ public sealed class AuthOptions
 
     public int MaxCodeRequestsPerIpPerHour { get; set; } = 20;
 
+    /// <summary>
+    /// For the whole server, in any 24 hours. It stops strangers from using the server to send so many
+    /// emails that the mail account is blocked.
+    /// </summary>
+    public int MaxCodeRequestsPerDay { get; set; } = 100;
+
     public int MaxVerificationsPerIp { get; set; } = 30;
 
     public TimeSpan VerificationWindowPerIp { get; set; } = TimeSpan.FromMinutes(10);
@@ -30,6 +36,7 @@ public sealed class AuthOptions
         && CodeRequestCooldownPerEmail > TimeSpan.Zero
         && MaxCodeRequestsPerEmailPerHour > 0
         && MaxCodeRequestsPerIpPerHour > 0
+        && MaxCodeRequestsPerDay > 0
         && MaxVerificationsPerIp > 0
         && VerificationWindowPerIp > TimeSpan.Zero;
 }
