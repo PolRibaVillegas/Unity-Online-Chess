@@ -4,7 +4,9 @@ A server-authoritative online chess game for Windows, built with Unity and a cus
 
 Players log in, see their username and Elo on a main screen, and search for a game. When two players are searching, the server creates a match with 5 minutes per player and assigns colors at random. When the game ends, the server updates both Elo ratings and the players return to the main screen.
 
-This is a learning project. The architecture is meant to be reusable later for a custom chess-like game with different pieces. The art is simple on purpose: flat pieces and a honey palette, described in [Look](#look).
+This is a learning project. The architecture is meant to be reusable later for a custom chess-like game with different pieces.
+
+The plan was to leave art out and spend all the effort on the server, the rules and the network code. That changed in the last phase: once the game worked and friends were about to play it, a clear and consistent look made it more inviting, easier to read during a match and better to show as a finished project. The visuals came last on purpose, so they never held back the rest. They are described in [Look](#look).
 
 The full plan, with decisions, protocol draft and per-phase definitions of done, is in [`docs/UnityOnlineChess_Roadmap.md`](docs/UnityOnlineChess_Roadmap.md).
 

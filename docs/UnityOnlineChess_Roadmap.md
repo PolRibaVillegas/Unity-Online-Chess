@@ -2,7 +2,13 @@
 
 Learning project. Goal: a solid, server-authoritative online chess game for Windows, built so the architecture can later be reused for a custom chess-like strategy game with different pieces.
 
-Art was out of scope until Phase 10, which added simple flat pieces and a honey palette. The earlier phases used colored squares and discs with letters.
+**Change of plan: art.** Art was out of scope at first, so that the work went into the architecture, the rules and the network code. Phases 2 to 9 used colored squares and discs with letters. In Phase 10, with everything working and friends about to play, that decision was changed:
+
+- Friends judge the game by what they see, and they test more a game that they enjoy.
+- Placeholder pieces were hard to read for anyone who did not make the game.
+- It is a portfolio project too, and the look shows it as a finished product.
+
+It was cheap to do last: the client already kept its drawing apart from the rules, so neither the server nor the protocol changed. Your own game can follow the same order: placeholders first, art when the game works.
 
 ---
 
