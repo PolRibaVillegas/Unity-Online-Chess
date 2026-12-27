@@ -107,6 +107,16 @@ public class MoveInputTests
     }
 
     [Fact]
+    public void AfterClearingADragPressingItsDestinationDoesNotChooseTheMove()
+    {
+        Drag("g1");
+        _input.Clear();
+
+        Assert.False(_input.Press(_game, At("h3")));
+        Assert.Null(_input.Selected);
+    }
+
+    [Fact]
     public void AnUpdateKeepsTheDragWhileThePieceCanMove()
     {
         Drag("e2");

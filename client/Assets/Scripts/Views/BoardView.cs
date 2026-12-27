@@ -30,6 +30,9 @@ namespace ChessClient.Views
         // How far the mouse moves with the button down, in squares, before it is a drag and not a click.
         private const float DragDistance = 0.15f;
 
+        // How long after returning to the window a button that is still down can be reported again.
+        private const float FocusReturnSeconds = 0.5f;
+
         private readonly Dictionary<Square, Transform> _squares = new Dictionary<Square, Transform>();
         private readonly Dictionary<Square, PieceView> _pieces = new Dictionary<Square, PieceView>();
         private readonly Dictionary<Square, SquareHighlights> _highlights =
@@ -51,6 +54,10 @@ namespace ChessClient.Views
         private bool _dragging;
         private Vector3 _pressedAt;
 
+        // Set when the window lost the focus with the button down. If it is still down on return,
+        // Unity reports it as a new press, which the player did not make.
+        private float _ignorePressesUntil;
+
         // The piece away from its square: it follows the mouse, or waits on another square.
         private Square? _lifted;
         private Square? _waitingOn;
@@ -65,10 +72,13 @@ namespace ChessClient.Views
         public event Action DragStarted;
 
         /// <summary>
-        /// Raised after every SquarePressed, with the square where the button went up. Null if that was
-        /// outside the board or on UI, or if the window lost the focus.
+        /// Raised after SquarePressed, with the square where the button went up, or null if that was
+        /// outside the board or on UI. Not raised if FocusLost comes first.
         /// </summary>
         public event Action<Square?> SquareReleased;
+
+        /// <summary>Raised when the player leaves the window, which ends a press without releasing it.</summary>
+        public event Action FocusLost;
 
         /// <summary>The player whose side is at the bottom of the screen.</summary>
         public PlayerColor Orientation { get; private set; } = PlayerColor.White;
@@ -226,6 +236,7 @@ namespace ChessClient.Views
             }
 
             if (!mouse.leftButton.wasPressedThisFrame || !square.HasValue) return;
+            if (Time.realtimeSinceStartup < _ignorePressesUntil) return;
 
             _pressed = true;
             _dragging = false;
@@ -238,7 +249,17 @@ namespace ChessClient.Views
         // The button can go up without this window being told.
         private void OnApplicationFocus(bool hasFocus)
         {
-            if (!hasFocus) Release(null);
+            float now = Time.realtimeSinceStartup;
+            if (hasFocus)
+            {
+                if (float.IsPositiveInfinity(_ignorePressesUntil)) _ignorePressesUntil = now + FocusReturnSeconds;
+                return;
+            }
+
+            // The second case is leaving again at once, with the button possibly still down.
+            if (_pressed || now < _ignorePressesUntil) _ignorePressesUntil = float.PositiveInfinity;
+            _pressed = false;
+            FocusLost?.Invoke();
         }
 
         private void Drag(Vector3 point, Square? square)

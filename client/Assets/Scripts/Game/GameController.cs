@@ -39,6 +39,7 @@ namespace ChessClient.Game
             _boardView.SquarePressed += OnSquarePressed;
             _boardView.DragStarted += OnDragStarted;
             _boardView.SquareReleased += OnSquareReleased;
+            _boardView.FocusLost += CancelMove;
             Refresh();
         }
 
@@ -114,12 +115,16 @@ namespace ChessClient.Game
                 game.Variant.PromotionTypes,
                 game.SideToMove,
                 choice => Apply(new Move(from, to, choice)),
-                () =>
-                {
-                    _input.Clear();
-                    _boardView.PutBack();
-                    ShowSelection();
-                });
+                CancelMove);
+        }
+
+        // Leaves nothing selected, so that no later press can finish the move by accident.
+        private void CancelMove()
+        {
+            _picker.Close();
+            _input.Clear();
+            _boardView.PutBack();
+            ShowSelection();
         }
 
         private void Apply(Move move)
