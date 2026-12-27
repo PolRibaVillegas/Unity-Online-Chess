@@ -31,6 +31,7 @@ The build for the zip must be made after this part. A normal server is enough: `
 1. Open the `Boot` scene and press Play. Log out if needed.
    - [ ] The login and main screens show the hive, honey buttons and readable text
 2. Press "Play local game".
+   - [ ] A darker hive fills the screen behind the board, also after changing the size of the window, and the pieces can be clicked
    - [ ] Every piece shows its image, with no disc or letter, and is sharp
    - [ ] The selected piece, possible moves, captures, the last move and a check are easy to see
    - [ ] The clock that is running is honey and the other one is brown

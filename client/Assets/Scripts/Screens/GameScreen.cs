@@ -80,6 +80,7 @@ namespace ChessClient.Screens
             _game = match == null ? CreateGame() : GameState.NewGame();
             _firstMoveNumber = _game.FullmoveNumber;
 
+            HiveBackground.CreateBehindBoard(_camera);
             _boardView = new GameObject(nameof(BoardView)).AddComponent<BoardView>();
             _boardView.Build(_game.Board.Width, _game.Board.Height);
 

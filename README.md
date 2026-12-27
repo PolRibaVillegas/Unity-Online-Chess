@@ -205,7 +205,7 @@ The version shown in the corner of the login and main screens is **Edit > Projec
   .\tools\art\Draw-Pieces.ps1
   ```
 
-- **Hive:** the honeycomb behind the menus (`HiveBackground`) and the promotion cells (`PromotionPicker`) are drawn by code.
+- **Hive:** drawn by code (`HiveBackground`): behind the menus, and darker behind the board. The promotion cells (`PromotionPicker`) are too.
 
 ### Tests
 

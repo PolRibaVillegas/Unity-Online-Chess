@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace ChessClient.UI
 {
     /// <summary>
-    /// A honeycomb that fills the screen behind a menu. It is one mesh, which Unity asks for again
+    /// A honeycomb that fills the screen behind a menu or the board. It is one mesh, which Unity asks for again
     /// when the window changes its size.
     /// </summary>
     [RequireComponent(typeof(CanvasRenderer))]
@@ -14,6 +14,9 @@ namespace ChessClient.UI
         // Canvas units, from the middle of a cell to its corners.
         private const float CellRadius = 93f;
         private const float WallWidth = 9f;
+
+        // Darker than behind the menus, so that the board stands out.
+        private const float BoardShade = 0.7f;
 
         private static readonly Color32[] CellColors =
         {
@@ -26,14 +29,38 @@ namespace ChessClient.UI
         public override Texture mainTexture => PlaceholderSprites.Hexagon.texture;
 
         /// <summary>Call it before adding anything else to the canvas, so that it stays behind.</summary>
-        public static void Create(RectTransform canvas)
+        public static void Create(RectTransform canvas) => Create(canvas, 1f);
+
+        /// <summary>
+        /// Puts it behind the sprites that the camera shows. It has its own canvas, because the
+        /// usual one is always in front of them.
+        /// </summary>
+        public static void CreateBehindBoard(Camera camera)
         {
+            RectTransform host = UiFactory.CreateCanvas("Background Canvas");
+            // The mouse must reach the board, which ignores clicks on any UI.
+            host.GetComponent<GraphicRaycaster>().enabled = false;
+
+            var canvas = host.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceCamera;
+            canvas.worldCamera = camera;
+            canvas.planeDistance = 20f;
+            canvas.sortingOrder = -100;
+
+            Create(host, BoardShade);
+        }
+
+        private static void Create(RectTransform canvas, float shade)
+        {
+            var tint = new Color(shade, shade, shade);
             RectTransform cover = UiFactory.CreateOverlay(canvas, "Background");
-            cover.GetComponent<Image>().color = Theme.Background;
+            cover.GetComponent<Image>().color = Theme.Background * tint;
 
             var host = new GameObject("Hive", typeof(RectTransform));
             UiFactory.Stretch((RectTransform)host.transform, cover, Vector2.zero);
-            host.AddComponent<HiveBackground>().raycastTarget = false;
+            var hive = host.AddComponent<HiveBackground>();
+            hive.raycastTarget = false;
+            hive.color = tint;
         }
 
         protected override void OnPopulateMesh(VertexHelper mesh)
@@ -55,7 +82,7 @@ namespace ChessClient.UI
                 {
                     var center = new Vector2(
                         area.center.x + column * columnWidth + shift, area.center.y + row * rowHeight);
-                    AddCell(mesh, center, half, CellColors[Mix(column, row) % CellColors.Length]);
+                    AddCell(mesh, center, half, color * CellColors[Mix(column, row) % CellColors.Length]);
                 }
             }
         }
