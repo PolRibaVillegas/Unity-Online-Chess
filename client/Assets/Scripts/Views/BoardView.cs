@@ -29,7 +29,7 @@ namespace ChessClient.Views
         private const float LabelDistance = 0.35f;
         private const float DotDiameter = 0.3f;
         private const float RingDiameter = 0.98f;
-        private const float SlideSeconds = 0.15f;
+        private const float SlideSeconds = 0.3375f;
 
         // How far the mouse moves with the button down, in squares, before it is a drag and not a click.
         private const float DragDistance = 0.15f;
@@ -117,7 +117,7 @@ namespace ChessClient.Views
         /// pieces that are still sliding go on.
         /// </summary>
         /// <param name="slide">Whether the pieces that moved slide to their new squares.</param>
-        /// <param name="droppedOn">Where the player dropped a piece, which is there already.</param>
+        /// <param name="droppedOn">Where the piece of the move already is, so it does not slide there.</param>
         public void Show(Board board, bool slide = false, Square? droppedOn = null)
         {
             if (_pieces.Keys.All(square => Equals(PieceShownOn(square), board[square]))) return;
@@ -136,7 +136,8 @@ namespace ChessClient.Views
             HideCoveredPiece();
             foreach (PieceSlide piece in moved)
             {
-                if (piece.To != droppedOn && piece.To != _lifted) StartSlide(piece.To, LocalPositionOf(piece.From));
+                if (piece.To != droppedOn && piece.To != _lifted)
+                    StartSlide(piece.To, LocalPositionOf(piece.From), LocalPositionOf(piece.To));
             }
         }
 
@@ -149,15 +150,20 @@ namespace ChessClient.Views
             _pieces[square].SetSortingOrder(LiftedPieceOrder);
         }
 
-        /// <summary>Leaves the lifted piece on another square, in place of what is there, until PutBack.</summary>
-        public void WaitOn(Square square)
+        /// <summary>
+        /// Leaves a piece on another square, in place of what is there, until PutBack. It slides there,
+        /// unless it is the lifted piece, which the player has already brought.
+        /// </summary>
+        public void WaitOn(Square from, Square to)
         {
-            if (!_lifted.HasValue) return;
+            bool dropped = _lifted == from;
+            if (!dropped) Lift(from);
 
-            _waitingOn = square;
-            _pieces[_lifted.Value].transform.localPosition = LocalPositionOf(square);
+            _waitingOn = to;
             HideCoveredPiece();
             Hover(null);
+            if (dropped) _pieces[from].transform.localPosition = LocalPositionOf(to);
+            else StartSlide(from, LocalPositionOf(from), LocalPositionOf(to));
         }
 
         /// <summary>Returns the lifted piece, if there is one, to its square.</summary>
@@ -168,6 +174,8 @@ namespace ChessClient.Views
             Square square = _lifted.Value;
             PieceView piece = _pieces[square];
             Vector3 from = piece.transform.localPosition;
+            // It may still be sliding to where it waits.
+            FinishSlides();
             piece.transform.localPosition = LocalPositionOf(square);
             piece.SetSortingOrder(PieceOrder);
 
@@ -177,7 +185,7 @@ namespace ChessClient.Views
             _lifted = null;
             _waitingOn = null;
             Hover(null);
-            if (slide) StartSlide(square, from);
+            if (slide) StartSlide(square, from, LocalPositionOf(square));
         }
 
         /// <summary>Marks the selected square. Null removes the mark.</summary>
@@ -335,13 +343,13 @@ namespace ChessClient.Views
 
         private Piece PieceShownOn(Square square) => _shown.TryGetValue(square, out Piece piece) ? piece : null;
 
-        // From a point on the board to the square the piece is on.
-        private void StartSlide(Square square, Vector3 from)
+        // Moves the piece of this square between two points of the board.
+        private void StartSlide(Square square, Vector3 from, Vector3 to)
         {
             PieceView piece = _pieces[square];
             piece.transform.localPosition = from;
             piece.SetSortingOrder(SlidingPieceOrder);
-            _slides.Add(new Slide(square, from));
+            _slides.Add(new Slide(square, from, to));
         }
 
         private void MoveSlides()
@@ -351,8 +359,7 @@ namespace ChessClient.Views
             {
                 slide.Seconds += Time.unscaledDeltaTime;
                 float progress = Mathf.SmoothStep(0f, 1f, slide.Seconds / SlideSeconds);
-                _pieces[slide.Square].transform.localPosition =
-                    Vector3.Lerp(slide.From, LocalPositionOf(slide.Square), progress);
+                _pieces[slide.Square].transform.localPosition = Vector3.Lerp(slide.From, slide.To, progress);
                 finished |= slide.Seconds >= SlideSeconds;
             }
 
@@ -365,7 +372,7 @@ namespace ChessClient.Views
             foreach (Slide slide in _slides)
             {
                 PieceView piece = _pieces[slide.Square];
-                piece.transform.localPosition = LocalPositionOf(slide.Square);
+                piece.transform.localPosition = slide.To;
                 piece.SetSortingOrder(PieceOrder);
             }
 
@@ -479,15 +486,18 @@ namespace ChessClient.Views
 
         private sealed class Slide
         {
-            public Slide(Square square, Vector3 from)
+            public Slide(Square square, Vector3 from, Vector3 to)
             {
                 Square = square;
                 From = from;
+                To = to;
             }
 
             public Square Square { get; }
 
             public Vector3 From { get; }
+
+            public Vector3 To { get; }
 
             public float Seconds { get; set; }
         }

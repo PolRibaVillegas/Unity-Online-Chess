@@ -23,7 +23,7 @@ namespace ChessClient.Game
         // How many moves led to the position on the board. Null before the first one is shown.
         private int? _shownMoves;
 
-        // Where the player dropped the piece of the move that is being played.
+        // Where the piece of the move that is being played already is: dropped, or waiting to promote.
         private Square? _droppedOn;
 
         /// <summary>Raised after the player's move has been taken and shown on the board.</summary>
@@ -119,12 +119,12 @@ namespace ChessClient.Game
                 return;
             }
 
-            // Only if the pawn was dragged: a clicked one stays on its square.
-            _boardView.WaitOn(to);
+            _boardView.WaitOn(from, to);
             _picker.Open(
                 game.Variant.PromotionTypes,
                 game.SideToMove,
-                choice => Apply(new Move(from, to, choice), dropped),
+                // The pawn is there already, so the new piece appears in its place.
+                choice => Apply(new Move(from, to, choice), true),
                 CancelMove);
         }
 
