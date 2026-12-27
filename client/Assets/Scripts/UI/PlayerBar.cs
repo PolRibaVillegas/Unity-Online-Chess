@@ -64,8 +64,9 @@ namespace ChessClient.UI
         /// <param name="lead">Not shown when it is zero.</param>
         public void Show(string name, IReadOnlyList<PieceType> pieces, PlayerColor pieceColor, int lead)
         {
-            // The online game reports changes often, and most do not concern this bar.
-            string content = name + "|" + pieceColor + "|" + string.Join(",", pieces);
+            // The online game reports changes often, and most do not concern this bar. The lead can
+            // change alone, when the opponent captures something.
+            string content = name + "|" + pieceColor + "|" + lead + "|" + string.Join(",", pieces);
             if (content == _shown) return;
             _shown = content;
 

@@ -72,6 +72,7 @@ A normal server is enough: `dotnet run --project src/Chess.Server`.
 2. Press "Play local game" and play `e4 d5 exd5 Qxd5 Nc3 Qxg2 Bxg2`.
    - [ ] Nothing is shown at the start, nor after each side has lost one pawn
    - [ ] At the end, White has a queen and +8, and Black has a pawn and no number
+   - [ ] After a new "Play local game" and `e4 Nf6 e5 Nd5 c4 a6 cxd5 b5 a4 bxa4`, White has a knight and first +3, then +2 after the last move
    - [ ] "Flip board" makes the two bars change places
    - [ ] The bars stay next to the board after changing the size of the window, and clicks still choose the right square
 3. Play an online match with a build as the other player.
