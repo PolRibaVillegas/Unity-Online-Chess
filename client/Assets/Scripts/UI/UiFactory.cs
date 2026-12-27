@@ -129,7 +129,7 @@ namespace ChessClient.UI
 
             var button = host.GetComponent<Button>();
             var image = host.GetComponent<Image>();
-            image.color = Theme.Accent;
+            image.color = Theme.Button;
             button.targetGraphic = image;
             button.onClick.AddListener(onClick);
 

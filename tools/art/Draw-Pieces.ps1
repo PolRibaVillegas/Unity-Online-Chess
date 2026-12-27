@@ -31,7 +31,7 @@ $pieces=[ordered]@{
  queen =@{s=@((Poly @(18,28,35,47,34,19,44.5,43,50,15,55.5,43,66,19,65,47,82,28,69,62,31,62)),(Ball 18 27 5.2),(Ball 34 17 5.2),(Ball 50 13 5.2),(Ball 66 17 5.2),(Ball 82 27 5.2),(Body 58 17)); cut=@(,@(28,63,72,63,3)); hole=@()}
  king  =@{s=@((Round 46 6 8 28 1.5),(Round 39 11.5 22 8 1.5),(Curve @(50,34, 56,22, 86,23, 82,42, 80,52, 71,55, 69,62, 58,62, 42,62, 31,62, 29,55, 20,52, 18,42, 14,23, 44,22, 50,34)),(Body 58 17)); cut=@(,@(28,63,72,63,3)); hole=@()}
 }
-foreach($side in @(@('white','#F5A81C'),@('black','#2B1A10'))){ foreach($n in $pieces.Keys){
+foreach($side in @(@('white','#FFC552'),@('black','#1C100A'))){ foreach($n in $pieces.Keys){
  $big=New-Object System.Drawing.Bitmap 1024,1024; $g=[System.Drawing.Graphics]::FromImage($big); $g.SmoothingMode='AntiAlias'; $g.ScaleTransform(10.24,10.24)
  # Enlarged and centered, to use the space of the square.
  $g.TranslateTransform(50,50); $g.ScaleTransform(1.1,1.1); $g.TranslateTransform(-50,-46.5)
