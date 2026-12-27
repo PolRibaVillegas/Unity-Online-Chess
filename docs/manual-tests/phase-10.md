@@ -80,6 +80,8 @@ A normal server is enough: `dotnet run --project src/Chess.Server`.
    - [ ] All buttons are long hexagons and can be clicked
 4. Play an online match with a build as the other player.
    - [ ] Each player is at the bottom of their own screen, with the right name and Elo
+   - [ ] A draw offer has honey text and a honey outline with cut corners, and the hive can be seen through it
+   - [ ] After closing the other player, the message about the opponent has the same outline, and is above the draw offer if both are shown
 
 ## Reset
 

@@ -125,6 +125,21 @@ namespace ChessClient.UI
             label.alpha = 0.6f;
         }
 
+        /// <summary>A honey outline with cut corners. What is behind it can be seen.</summary>
+        public static Image CreateFrame(
+            RectTransform parent, string name, Vector2 anchor, Vector2 position, Vector2 size)
+        {
+            // Its image has 2 pixels for each unit of the canvas, to be sharp on big screens.
+            const float pixelsPerUnit = 2f;
+            Image frame = CreatePanel(parent, name, anchor, position, size);
+            frame.sprite = PlaceholderSprites.Frame;
+            frame.type = Image.Type.Sliced;
+            frame.pixelsPerUnitMultiplier = pixelsPerUnit * 100f / frame.sprite.pixelsPerUnit;
+            frame.color = Theme.Button;
+            frame.raycastTarget = false;
+            return frame;
+        }
+
         /// <summary>A long hexagon with a text, which gets smaller if it does not fit.</summary>
         public static Button CreateButton(
             RectTransform parent, string text, Vector2 anchor, Vector2 position, UnityAction onClick)

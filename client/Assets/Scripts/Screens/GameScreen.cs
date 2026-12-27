@@ -229,9 +229,9 @@ namespace ChessClient.Screens
             if (away != null)
             {
                 _opponentAway.text = away;
-                // Above the draw offer box when both are shown (it is 280 high, 30 from the bottom).
+                // Above the draw offer box when both are shown (it is 290 high, 30 from the bottom).
                 _opponentAwayBox.anchoredPosition =
-                    new Vector2(30f, _offerBox.activeSelf ? 320f : 30f);
+                    new Vector2(30f, _offerBox.activeSelf ? 330f : 30f);
             }
 
             if (_reconnectOverlay == null) return;
@@ -258,15 +258,14 @@ namespace ChessClient.Screens
         private GameObject CreateOfferBox()
         {
             var bottomLeft = Vector2.zero;
-            Image box = UiFactory.CreatePanel(
-                _canvas, "Draw offer", bottomLeft, new Vector2(30f, 30f), new Vector2(360f, 280f));
-            box.color = Theme.Panel;
+            Image box = UiFactory.CreateFrame(
+                _canvas, "Draw offer", bottomLeft, new Vector2(30f, 30f), new Vector2(360f, 290f));
 
             var rect = (RectTransform)box.transform;
             var center = new Vector2(0.5f, 0.5f);
             UiFactory.CreateLabel(
                 rect, OnlineGameTexts.OpponentOffersDraw, 34f, center, new Vector2(0f, 80f),
-                new Vector2(340f, 100f));
+                new Vector2(340f, 100f)).color = Theme.Accent;
             UiFactory.CreateButton(
                 rect, OnlineGameTexts.Accept, center, new Vector2(0f, -15f), () => _online.AcceptDraw());
             UiFactory.CreateButton(
@@ -279,9 +278,8 @@ namespace ChessClient.Screens
         // In the bottom-left corner, which is free unless the opponent offers a draw.
         private RectTransform CreateOpponentAwayBox()
         {
-            Image box = UiFactory.CreatePanel(
+            Image box = UiFactory.CreateFrame(
                 _canvas, "Opponent away", Vector2.zero, new Vector2(30f, 30f), new Vector2(360f, 130f));
-            box.color = Theme.Panel;
 
             var rect = (RectTransform)box.transform;
             _opponentAway = UiFactory.CreateLabel(
