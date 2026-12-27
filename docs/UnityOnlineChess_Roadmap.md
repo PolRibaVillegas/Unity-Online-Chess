@@ -309,7 +309,13 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 2. Client: server address in `server.txt` (then `localhost`; `-server` wins), `https` and `wss`, company "Themed", product "Unity Online Chess", version 0.10.0. Built.
 3. Email sender: Gmail through .NET's own mail client, chosen with `--Email:Sender=Gmail`, credentials in environment variables, at most 100 codes in 24 hours. Built; a real email arrived on 26 December 2026.
 4. Tunnel test with a build: Cloudflare Quick Tunnel, and a `public` launch profile (outside development, real emails). A script logged in and played a rated match through a real tunnel, and the server saw the real address, not a forged one. Then tested by hand with a build through the tunnel on 27 December 2026.
-5. Release: zip, checklist and the final test with a friend.
+5. Release: `tools/release/New-Release.ps1` makes the zip, and `docs/manual-tests/phase-10.md` is the checklist. Built; the final test with a friend is pending.
+
+**Known limitations**
+- The headers of the login emails show the name of the server's PC and its public IP address to whoever receives a code. Acceptable among friends. A public server should send email from a VPS or through an email service.
+- The tunnel's address changes every time it starts, so players must edit `server.txt` and log in again.
+- One address can use up the 100 daily login codes in about 5 hours. Restarting the server clears the count.
+- The build is not signed, so Windows can warn before it starts.
 
 ### Phase 11: Optional extras (only after the first final version)
 - Smarter matchmaking (Elo range widening over time), proper rating deviation.

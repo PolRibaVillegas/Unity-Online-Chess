@@ -124,6 +124,8 @@ Only windows opened afterwards see them, so start the server from a new PowerShe
 
 If an email cannot be sent, the player is told and the server log says why. "Authentication Required" means that Gmail did not accept the address or the app password. The server sends at most 100 codes in 24 hours (`Auth:MaxCodeRequestsPerDay`); restarting it clears the count.
 
+The hidden headers of each email ("Show original" in Gmail) show the name of the server's PC and its public IP address. Only let people you trust use a server that runs at home.
+
 ### Open the client
 
 1. In Unity Hub, add the `client/` folder and open it with Unity 6000.4.1f1.
@@ -165,9 +167,15 @@ A free Cloudflare Quick Tunnel gives the server on your PC a temporary public `h
    cloudflared tunnel --url http://localhost:5260
    ```
 
-3. Copy the address it prints, `https://<some-words>.trycloudflare.com`, into the `server.txt` of every player's build (next section).
+3. Copy the address it prints, `https://<some-words>.trycloudflare.com`. In a third window, make the zip for the players; it asks for the address:
 
-The address changes every time the tunnel starts, so players then need the new one and must log in again. Restarting only the server keeps it. Anyone who has the address can reach the server, and Cloudflare does not guarantee that the tunnel stays up. Ctrl+C in the tunnel's window closes it.
+   ```powershell
+   .\tools\release\New-Release.ps1
+   ```
+
+   It takes the build in `client/Builds/UnityOnlineChess`, adds a `server.txt` with the address and the instructions in `tools/release/README.txt`, and writes `client/Builds/UnityOnlineChess-<version>.zip`. Players who already have the game only change their `server.txt` (next section).
+
+The address changes every time the tunnel starts, so players then need the new one and must log in again. Restarting only the server keeps it. Anyone who has the address can reach the server, and Cloudflare does not guarantee that the tunnel stays up. Ctrl+C in the tunnel's window closes it. The full test is in [`docs/manual-tests/phase-10.md`](docs/manual-tests/phase-10.md).
 
 ### Server address of the client
 
