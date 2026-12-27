@@ -205,6 +205,7 @@ The version shown in the corner of the login and main screens is **Edit > Projec
   .\tools\art\Draw-Pieces.ps1
   ```
 
+- **Icon:** `client/Assets/Icon/GameIcon.png`, drawn by `tools/art/Draw-Icon.ps1` and chosen in **Edit > Project Settings > Player > Default Icon**. The choice is saved in `ProjectSettings.asset`, so commit it before a build.
 - **Hive:** drawn by code (`HiveBackground`): behind the menus, and darker behind the board. The promotion cells (`PromotionPicker`) are too.
 
 ### Tests

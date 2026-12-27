@@ -5,7 +5,11 @@ Draws the 12 piece images of the client. Run it again after changing a shape or 
 Shapes are in a 100 x 100 square with y downwards. Each piece is a flat silhouette on a shared base.
 A new piece type needs an entry in $pieces with the PieceType id as its name.
 #>
-param([string] $Out = (Join-Path $PSScriptRoot '..\..\client\Assets\Resources\Sprites\Pieces'))
+param(
+    [string] $Out = (Join-Path $PSScriptRoot '..\..\client\Assets\Resources\Sprites\Pieces'),
+    # Width and height of each image, in pixels.
+    [int] $Size = 256
+)
 
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -41,5 +45,5 @@ foreach($side in @(@('white','#FFC552'),@('black','#1C100A'))){ foreach($n in $p
  foreach($c in $pieces[$n].cut){ $p=New-Object System.Drawing.Pen ([System.Drawing.Color]::Transparent),([single]$c[4]); $g.DrawLine($p,[single]$c[0],[single]$c[1],[single]$c[2],[single]$c[3]) }
  foreach($h in $pieces[$n].hole){ $g.FillPath((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::Transparent)),(Ball $h[0] $h[1] $h[2])) }
  $g.Dispose()
- $small=New-Object System.Drawing.Bitmap 256,256; $g=[System.Drawing.Graphics]::FromImage($small); $g.InterpolationMode='HighQualityBicubic'; $g.PixelOffsetMode='HighQuality'; $g.DrawImage($big,0,0,256,256); $g.Dispose()
+ $small=New-Object System.Drawing.Bitmap $Size,$Size; $g=[System.Drawing.Graphics]::FromImage($small); $g.InterpolationMode='HighQualityBicubic'; $g.PixelOffsetMode='HighQuality'; $g.DrawImage($big,0,0,$Size,$Size); $g.Dispose()
  $small.Save("$Out\$($side[0])-$n.png"); $small.Dispose(); $big.Dispose() }}

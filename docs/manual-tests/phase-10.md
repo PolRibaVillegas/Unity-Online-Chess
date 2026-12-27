@@ -44,6 +44,7 @@ The build for the zip must be made after this part. A normal server is enough: `
 
 1. Extract the zip into a new folder outside the repository, for example on the desktop, and start the game from there.
 2. Log in with your own account. Expected: the login screen shows the version, the email arrives and the main screen shows your Elo.
+3. Look at `Unity Online Chess.exe` in the Explorer, and at the taskbar while the game runs. Expected: the icon with the tower.
 
 - [ ] The zip on your PC
 
