@@ -65,23 +65,25 @@ Send the zip through a private link. Your friend follows its `README.txt` withou
 
 ## Part 5: version 0.10.1, in Unity
 
+Checked on 27 December 2026.
+
 A normal server is enough: `dotnet run --project src/Chess.Server`.
 
 1. Press Play in the `Boot` scene.
-   - [ ] "Exit game" is on the login and main screens, covers nothing, and stops Play mode (in a build, it closes the game)
+   - [x] "Exit game" is on the login and main screens, covers nothing, and stops Play mode (in a build, it closes the game)
 2. Press "Play local game" and play `e4 d5 exd5 Qxd5 Nc3 Qxg2 Bxg2`.
-   - [ ] Nothing is shown at the start, nor after each side has lost one pawn
-   - [ ] At the end, White has a queen and +8, and Black has a pawn and no number
-   - [ ] After a new "Play local game" and `e4 Nf6 e5 Nd5 c4 a6 cxd5 b5 a4 bxa4`, White has a knight and first +3, then +2 after the last move
-   - [ ] "Flip board" makes the two bars change places
-   - [ ] The bars stay next to the board after changing the size of the window, and clicks still choose the right square
+   - [x] Nothing is shown at the start, nor after each side has lost one pawn
+   - [x] At the end, White has a queen and +8, and Black has a pawn and no number
+   - [x] After a new "Play local game" and `e4 Nf6 e5 Nd5 c4 a6 cxd5 b5 a4 bxa4`, White has a knight and first +3, then +2 after the last move
+   - [x] "Flip board" makes the two bars change places
+   - [x] The bars stay next to the board after changing the size of the window, and clicks still choose the right square
 3. Look at the login screen, the main menu, a local game and, in the online match below, the dialogs.
-   - [ ] All texts use the new font, including the letters and numbers beside the board, and none is cut off
-   - [ ] All buttons are long hexagons and can be clicked
+   - [x] All texts use the new font, including the letters and numbers beside the board, and none is cut off
+   - [x] All buttons are long hexagons and can be clicked
 4. Play an online match with a build as the other player.
-   - [ ] Each player is at the bottom of their own screen, with the right name and Elo
-   - [ ] A draw offer has honey text and a honey outline with cut corners, and the hive can be seen through it
-   - [ ] After closing the other player, the message about the opponent has the same outline, and is above the draw offer if both are shown
+   - [x] Each player is at the bottom of their own screen, with the right name and Elo
+   - [x] A draw offer has honey text and a honey outline with cut corners, and the hive can be seen through it
+   - [x] After closing the other player, the message about the opponent has the same outline, and is above the draw offer if both are shown
 
 ## Reset
 
