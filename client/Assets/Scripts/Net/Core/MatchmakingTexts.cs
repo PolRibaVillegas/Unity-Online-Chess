@@ -10,6 +10,7 @@ namespace ChessClient.Net
     public static class MatchmakingTexts
     {
         public const string NotConnected = "Not connected to the server.";
+        public const string NotLoggedIn = "Log in to play online.";
         public const string Ready = "Ready to play.";
 
         public const string FindMatch = "Find match";

@@ -61,6 +61,9 @@ namespace ChessClient.Screens
             _message = UiFactory.CreateLabel(
                 canvas, "", 32f, center, new Vector2(0f, -340f), new Vector2(1400f, 120f));
 
+            UiFactory.CreateButton(
+                canvas, "Play offline", center, new Vector2(0f, -450f), AppFlow.Instance.PlayOffline);
+
             // It can repeat text from the configuration file.
             _message.richText = false;
             UiFactory.CreateVersionLabel(canvas);

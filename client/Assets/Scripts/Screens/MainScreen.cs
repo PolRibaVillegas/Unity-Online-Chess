@@ -11,7 +11,7 @@ namespace ChessClient.Screens
 {
     /// <summary>
     /// The main menu: who is logged in, the search for an online match, the local game, the analysis
-    /// board, the settings and logout.
+    /// board, the settings and logout. Without a login, only what does not need the server works.
     /// The search itself is in <see cref="MatchmakingClient"/>, which stays across scenes.
     /// </summary>
     public sealed class MainScreen : MonoBehaviour
@@ -24,6 +24,7 @@ namespace ChessClient.Screens
         private TextMeshProUGUI _mainButtonLabel;
         private Button _localButton;
         private Button _analysisButton;
+        private bool _hasLogin;
 
         // Real time, so the timer stays correct if the window loses focus and Unity pauses.
         private float _searchStartedAt;
@@ -52,10 +53,15 @@ namespace ChessClient.Screens
                 canvas, "Play local game", center, new Vector2(0f, -60f), AppFlow.Instance.GoToGame);
             UiFactory.CreateButton(
                 canvas, "Settings", center, new Vector2(0f, -140f), () => OptionsPanel.Open(canvas));
-            UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -220f), AppFlow.Instance.LogOut);
+            // It does not change while this screen is open: a login that ends opens the login screen.
+            _hasLogin = AppFlow.Instance.HasLogin;
+            if (_hasLogin)
+                UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -220f), AppFlow.Instance.LogOut);
+            else
+                UiFactory.CreateButton(canvas, "Log in", center, new Vector2(0f, -220f), AppFlow.Instance.GoToLogin);
             UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -300f), AppFlow.Quit);
             CreateAnalysisBoard(canvas);
-            ConnectionPanel.Create(canvas);
+            if (_hasLogin) ConnectionPanel.Create(canvas);
             UiFactory.CreateVersionLabel(canvas);
 
             // These objects outlive this screen, so OnDestroy removes the handlers.
@@ -170,6 +176,12 @@ namespace ChessClient.Screens
 
         private void ShowStatus()
         {
+            if (!_hasLogin)
+            {
+                _status.text = MatchmakingTexts.NotLoggedIn;
+                return;
+            }
+
             float elapsed = Time.realtimeSinceStartup - _searchStartedAt;
             _shownSeconds = (int)elapsed;
             _status.text = MatchmakingTexts.Status(
@@ -180,9 +192,10 @@ namespace ChessClient.Screens
         {
             if (_who == null) return;
 
-            // The session is null when Play is pressed directly in this scene.
+            // Null when playing offline, also while a saved login waits for the server, and when Play is
+            // pressed directly in this scene.
             PlayerSession session = AppFlow.Instance.Session;
-            _who.text = session == null ? "Not logged in" : session.Username + "  |  Elo " + session.Elo;
+            _who.text = session == null ? "Playing offline" : session.Username + "  |  Elo " + session.Elo;
         }
     }
 }

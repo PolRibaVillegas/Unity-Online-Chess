@@ -179,6 +179,18 @@ namespace ChessClient.App
             return true;
         }
 
+        /// <summary>
+        /// Whether there is a login, also while the server has not accepted it yet and
+        /// <see cref="Session"/> is still null.
+        /// </summary>
+        public bool HasLogin => _memory.HasLogin;
+
+        /// <summary>
+        /// Opens the main screen without a session, for what does not need the server. With a saved
+        /// login, the connection is still tried in the background.
+        /// </summary>
+        public void PlayOffline() => GoToMain();
+
         /// <summary>Opens the main screen right away. The connection is made in the background.</summary>
         public void LogIn(LoginResult login)
         {
@@ -303,7 +315,8 @@ namespace ChessClient.App
 
             bool restored = Session == null;
             Session = new PlayerSession(player.Username, player.Elo);
-            if (restored) _mainPending = true;
+            // Playing offline, the player stays where they are: they could be in a local game.
+            if (restored && SceneManager.GetActiveScene().name == SceneNames.Boot) _mainPending = true;
             else SessionUpdated?.Invoke();
         }
 
