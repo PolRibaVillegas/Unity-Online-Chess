@@ -43,6 +43,11 @@ client/InitTestScene*.unity*
 client/Assets/Plugins/Chess.*.dll
 client/Assets/Plugins/Chess.*.pdb
 
+# The sounds are from Pixabay for now. Its license does not allow sharing the files on their own, and
+# this repository is public. They are listed in docs/sounds.md. Remove this when they are our own.
+client/Assets/Resources/Sounds/
+client/Assets/Resources/Sounds.meta
+
 # A Unity build made into the root build/ folder by mistake.
 # Only the MSBuild .targets files in that folder are committed.
 /build/*

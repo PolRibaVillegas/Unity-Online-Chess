@@ -217,7 +217,9 @@ The version shown in the corner of the login and main screens is **Edit > Projec
 
 ### Sounds
 
-All sounds are in `client/Assets/Resources/Sounds/`, as `.wav` or `.ogg`, and are found by the name of the file. To change one, replace the file and keep its name and extension. A sound without a file is silent. Only add sounds whose license allows sharing them.
+All sounds are in `client/Assets/Resources/Sounds/`, as `.wav`, `.ogg` or `.mp3`, and are found by the name of the file. To change one, delete the old file and add the new one with the same name. A sound without a file is silent.
+
+The files are not in the repository, because the ones used for now cannot be shared on their own: a new clone is silent until they are added. [docs/sounds.md](docs/sounds.md) says where each one comes from.
 
 | Folder | Sounds |
 |---|---|
