@@ -36,15 +36,15 @@ namespace ChessClient.Screens
                 panel, "Close", center, new Vector2(0f, -375f), () => Object.Destroy(overlay.gameObject));
         }
 
-        private static void AddVolume(RectTransform panel, string name, float x, VolumeKind kind, PlayerColor pawn)
+        private static void AddVolume(RectTransform panel, string name, float x, VolumeKind kind, PlayerColor rook)
         {
             UiFactory.CreateLabel(
                 panel, name, 34f, new Vector2(0.5f, 0.5f), new Vector2(x, 285f), new Vector2(ColumnDistance, 50f));
             VolumeBoard board = VolumeBoard.Create(
-                panel, new Vector2(x, -35f), 70f, pawn, GameOptions.VolumeCell(kind));
+                panel, new Vector2(x, -35f), 70f, rook, GameOptions.VolumeCell(kind));
             board.CellChanged += cell => GameOptions.SetVolumeCell(kind, cell);
             // It is a piece that moves, so it sounds like one, with the volume of the effects.
-            board.Dropped += () => GameSounds.OfPlainMove()();
+            board.Arrived += () => GameSounds.OfPlainMove(StandardPieces.Rook)();
         }
     }
 }

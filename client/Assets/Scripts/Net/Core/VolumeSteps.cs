@@ -6,7 +6,7 @@ using System;
 namespace ChessClient.Net
 {
     /// <summary>
-    /// The volume as the cell of a pawn on a file of 8 cells: muted on the first one, 0, and full on
+    /// The volume as the cell of a rook on a file of 8 cells: muted on the first one, 0, and full on
     /// the last one, 7. Each cell between them is one seventh louder.
     /// </summary>
     public static class VolumeSteps

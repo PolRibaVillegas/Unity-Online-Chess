@@ -27,9 +27,14 @@ namespace ChessClient.Views
         private const int LabelOrder = 20;
         private const int LiftedPieceOrder = 30;
         private const float LabelDistance = 0.35f;
-        private const float DotDiameter = 0.3f;
+
+        /// <summary>Of the dot on a square where a piece can go, as a part of the square.</summary>
+        public const float DotDiameter = 0.3f;
+
         private const float RingDiameter = 0.98f;
-        private const float SlideSeconds = 0.1875f;
+
+        /// <summary>How long a piece takes to slide to its square.</summary>
+        public const float SlideSeconds = 0.125f;
 
         // How far the mouse moves with the button down, in squares, before it is a drag and not a click.
         private const float DragDistance = 0.15f;
