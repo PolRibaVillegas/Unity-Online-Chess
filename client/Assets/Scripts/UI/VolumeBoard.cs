@@ -20,9 +20,13 @@ namespace ChessClient.UI
         private RectTransform _pawn;
         private float _cellSize;
         private int _cell;
+        private bool _moved;
 
         /// <summary>Raised when the pawn gets to another cell, also while it is dragged.</summary>
         public event Action<int> CellChanged;
+
+        /// <summary>Raised when the pawn is let go after it was moved, by dragging it or clicking a cell.</summary>
+        public event Action Dropped;
 
         /// <param name="position">Of the center, from the center of the parent.</param>
         public static VolumeBoard Create(
@@ -66,13 +70,23 @@ namespace ChessClient.UI
         // The pawn follows the mouse from the first moment.
         public void OnInitializePotentialDrag(PointerEventData pointer) => pointer.useDragThreshold = false;
 
-        public void OnPointerDown(PointerEventData pointer) => Follow(pointer);
+        public void OnPointerDown(PointerEventData pointer)
+        {
+            if (pointer.button == PointerEventData.InputButton.Left) _moved = false;
+            Follow(pointer);
+        }
 
         public void OnDrag(PointerEventData pointer) => Follow(pointer);
 
         public void OnPointerUp(PointerEventData pointer)
         {
-            if (pointer.button == PointerEventData.InputButton.Left) PlacePawn(_cell * _cellSize);
+            if (pointer.button != PointerEventData.InputButton.Left) return;
+
+            PlacePawn(_cell * _cellSize);
+            if (!_moved) return;
+
+            _moved = false;
+            Dropped?.Invoke();
         }
 
         private void Follow(PointerEventData pointer)
@@ -88,6 +102,7 @@ namespace ChessClient.UI
             if (cell == _cell) return;
 
             _cell = cell;
+            _moved = true;
             CellChanged?.Invoke(cell);
         }
 

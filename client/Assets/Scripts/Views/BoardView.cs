@@ -29,7 +29,7 @@ namespace ChessClient.Views
         private const float LabelDistance = 0.35f;
         private const float DotDiameter = 0.3f;
         private const float RingDiameter = 0.98f;
-        private const float SlideSeconds = 0.3375f;
+        private const float SlideSeconds = 0.1875f;
 
         // How far the mouse moves with the button down, in squares, before it is a drag and not a click.
         private const float DragDistance = 0.15f;
