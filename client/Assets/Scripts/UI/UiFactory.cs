@@ -140,6 +140,20 @@ namespace ChessClient.UI
             return frame;
         }
 
+        // They multiply the color of the button: darker under the mouse, and more when it is pressed.
+        private static ColorBlock ButtonColors
+        {
+            get
+            {
+                ColorBlock colors = ColorBlock.defaultColorBlock;
+                colors.highlightedColor = new Color(0.72f, 0.72f, 0.72f);
+                colors.pressedColor = new Color(0.55f, 0.55f, 0.55f);
+                // The last button that was clicked looks like the others.
+                colors.selectedColor = colors.normalColor;
+                return colors;
+            }
+        }
+
         /// <summary>A long hexagon with a text, which gets smaller if it does not fit.</summary>
         public static Button CreateButton(
             RectTransform parent, string text, Vector2 anchor, Vector2 position, UnityAction onClick)
@@ -154,6 +168,7 @@ namespace ChessClient.UI
             image.color = Theme.Button;
             image.alphaHitTestMinimumThreshold = 0.5f;
             button.targetGraphic = image;
+            button.colors = ButtonColors;
             ButtonSounds.Add(button, press: true);
             button.onClick.AddListener(onClick);
 
@@ -195,6 +210,7 @@ namespace ChessClient.UI
 
             var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
+            button.colors = ButtonColors;
             ButtonSounds.Add(button, pressSound);
             button.onClick.AddListener(onClick);
             return button;

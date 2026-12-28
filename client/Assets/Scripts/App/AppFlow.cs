@@ -4,6 +4,7 @@ using Chess.Protocol.Messages;
 using ChessClient.Net;
 using ChessClient.Screens;
 using System;
+using System.Collections;
 using System.IO;
 using System.Threading;
 using UnityEngine;
@@ -22,6 +23,18 @@ namespace ChessClient.App
         /// <summary>Closes the game. In the editor, it stops Play mode.</summary>
         public static void Quit()
         {
+            if (Instance._quitting) return;
+
+            Instance._quitting = true;
+            Instance.StartCoroutine(QuitAfterSound());
+        }
+
+        // Otherwise the sound of the button would be cut.
+        private static IEnumerator QuitAfterSound()
+        {
+            float limit = Time.realtimeSinceStartup + LongestQuitSeconds;
+            while (GameSounds.IsButtonPressPlaying && Time.realtimeSinceStartup < limit) yield return null;
+
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else
@@ -77,6 +90,11 @@ namespace ChessClient.App
         // A saved login was accepted: the main screen opens at the end of the frame, unless a match
         // given back in the same batch of messages has opened the Game scene.
         private bool _mainPending;
+
+        // However long the sound of the button is, the game closes after this time.
+        private const float LongestQuitSeconds = 1.5f;
+
+        private bool _quitting;
 
         // Until a match is found or the search ends.
         private bool _searching;

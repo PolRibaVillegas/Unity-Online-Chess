@@ -19,6 +19,9 @@ namespace ChessClient.App
         public const string ButtonHover = "Menu/button-hover";
         public const string SearchStart = "Menu/search-start";
 
+        // A sound is heard a moment after it is played, in seconds.
+        private const float OutputDelay = 0.1f;
+
         private const string Root = "Sounds/";
         private const string PiecesFolder = "Pieces/";
 
@@ -32,6 +35,11 @@ namespace ChessClient.App
 
         /// <summary>When the last button sound ends, in real time since the start.</summary>
         public static float ButtonPressEnd { get; private set; }
+
+        /// <summary>Whether a button can still be heard. Not when the effects are muted.</summary>
+        public static bool IsButtonPressPlaying =>
+            Time.realtimeSinceStartup < ButtonPressEnd + OutputDelay
+            && GameOptions.Volume(VolumeKind.General) * GameOptions.Volume(VolumeKind.Effects) > 0f;
 
         /// <summary>Call it once, with an object that is never destroyed.</summary>
         public static void AddTo(GameObject host)

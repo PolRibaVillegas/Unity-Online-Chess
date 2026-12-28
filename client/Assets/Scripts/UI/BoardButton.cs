@@ -38,19 +38,19 @@ namespace ChessClient.UI
                 if (board[square] != null) AddPiece((RectTransform)cell.transform, board[square], squareSize);
             }
 
-            // Over everything: it lights the board under the mouse and dims it when it cannot be used.
-            Image light = UiFactory.CreatePanel(host, "Light", Vector2.zero, Vector2.zero, host.sizeDelta);
-            light.raycastTarget = false;
+            // Over everything: it darkens the board under the mouse, and more when it cannot be used.
+            Image shade = UiFactory.CreatePanel(host, "Shade", Vector2.zero, Vector2.zero, host.sizeDelta);
+            shade.raycastTarget = false;
 
             var button = frame.gameObject.AddComponent<Button>();
             ColorBlock colors = button.colors;
-            colors.normalColor = new Color(1f, 1f, 1f, 0f);
+            colors.normalColor = new Color(0f, 0f, 0f, 0f);
             colors.selectedColor = colors.normalColor;
-            colors.highlightedColor = new Color(1f, 1f, 1f, 0.15f);
-            colors.pressedColor = new Color(1f, 1f, 1f, 0.3f);
+            colors.highlightedColor = new Color(0f, 0f, 0f, 0.25f);
+            colors.pressedColor = new Color(0f, 0f, 0f, 0.4f);
             colors.disabledColor = new Color(0f, 0f, 0f, 0.55f);
             button.colors = colors;
-            button.targetGraphic = light;
+            button.targetGraphic = shade;
             ButtonSounds.Add(button, press: true);
             button.onClick.AddListener(onClick);
             return button;
