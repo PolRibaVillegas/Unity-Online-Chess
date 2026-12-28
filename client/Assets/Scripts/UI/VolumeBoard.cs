@@ -25,7 +25,8 @@ namespace ChessClient.UI
         public event Action<int> CellChanged;
 
         /// <param name="position">Of the center, from the center of the parent.</param>
-        public static VolumeBoard Create(RectTransform parent, Vector2 position, float cellSize, int cell)
+        public static VolumeBoard Create(
+            RectTransform parent, Vector2 position, float cellSize, PlayerColor pawnColor, int cell)
         {
             var center = new Vector2(0.5f, 0.5f);
             var size = new Vector2(cellSize, cellSize * VolumeSteps.Cells);
@@ -51,7 +52,7 @@ namespace ChessClient.UI
             pawnRect.SetParent(cells.rectTransform, false);
             pawnRect.anchorMin = pawnRect.anchorMax = pawnRect.pivot = Vector2.zero;
             pawnRect.sizeDelta = cellSize * Vector2.one;
-            BoardButton.AddPiece(pawnRect, new Piece(StandardPieces.Pawn, PlayerColor.White), cellSize);
+            BoardButton.AddPiece(pawnRect, new Piece(StandardPieces.Pawn, pawnColor), cellSize);
 
             var board = frame.gameObject.AddComponent<VolumeBoard>();
             board._cells = cells.rectTransform;

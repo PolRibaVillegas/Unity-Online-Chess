@@ -21,8 +21,5 @@ namespace ChessClient.Net
 
         /// <summary>From 0 to 1.</summary>
         public static float Volume(int cell) => Clamp(cell) / (float)Full;
-
-        public static string Describe(int cell) =>
-            Clamp(cell) == 0 ? "Muted" : (int)Math.Round(Volume(cell) * 100) + "%";
     }
 }
