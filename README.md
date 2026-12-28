@@ -25,7 +25,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 8 | Elo and persistence | Done |
 | 9 | Hardening and testing | Done |
 | 10 | Deployment and distribution | Done |
-| 11 | Board and analysis: drag and drop, replay, analysis board, sounds | Planned |
+| 11 | Board and analysis: drag and drop, replay, analysis board, sounds | Done |
 | 12 | Community: leaderboard, saved games, watching live matches | Planned |
 
 ## Tech stack

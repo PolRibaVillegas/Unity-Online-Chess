@@ -346,7 +346,21 @@ Replay, trying other lines, the analysis board and, in Phase 12, watching a matc
 - The move list, the replay and the analysis board get the `Variant` (board size, pieces and start position) and ask `GameState` about every rule.
 - A new piece type should need only its rules, its images and its points (`MaterialBalance`).
 
-**DoD:** after an online match, a player can step through it in both directions, try a different line and return to the original moves; the analysis board plays any legal game from the start; pieces can be moved by dragging and by clicking. A test runs the move list with a variant that is not standard chess.
+**DoD:** after an online match, a player can step through it in both directions, try a different line and return to the original moves; the analysis board plays any legal game from the start; pieces can be moved by dragging and by clicking. A test runs the move list with a variant that is not standard chess. Met on 29 December 2026.
+
+**As built**
+- **Moving pieces:** a dragged piece stays inside the board, and a slide takes 0.125 seconds. Leaving the window cancels an unfinished move.
+- **The move list** is `MoveLine`, in `Net/Core`. The replay and the analysis board share their buttons and keys (`MoveExplorer`).
+- **Settings,** in the main menu: the general, effects and music volumes, each set with a rook on a file of 8 cells. They are saved on the PC, for all accounts.
+- **Sounds** are found by the name of their file, and every combination of a move can have its own, also for one piece only. The README lists the names. They are the author's own recordings.
+- **Playing offline,** added at the end: the start and login screens open the main menu without the server, for the local game and the analysis board. With a saved login, the connection is still tried in the background.
+- `MoveRecord` in `Chess.Core` got the square of the captured piece, to tell an en passant apart. The rules did not change.
+
+**Known limitations after Phase 11**
+- There is no music yet, so its volume changes nothing.
+- The sounds for the end of a game, a promotion and castling are not recorded yet. The first is silent, and the other two moves use the sounds of a normal move or capture.
+- The sounds are simple first versions.
+- An old version of the game is covered by the "update the game" message when a saved login reaches the server, also during an offline game.
 
 ### Phase 12: Community
 **Goal:** players can see each other's rating and matches.
