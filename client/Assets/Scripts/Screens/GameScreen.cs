@@ -14,7 +14,8 @@ namespace ChessClient.Screens
     /// <summary>
     /// Sets up the Game scene. Opened from the menu, it is a local game: board, controller, HUD and
     /// a local clock. Opened for an online match, it shows what OnlineGame holds, as the server
-    /// decides it, the draw offers and the dialogs for resigning and for the end of the game.
+    /// decides it, the draw offers and the dialogs for resigning and for the end of the game. After
+    /// the match, "View board" starts the replay of its moves.
     /// It also keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
@@ -66,6 +67,10 @@ namespace ChessClient.Screens
         private RectTransform _endPanel;
         private bool _endShown;
 
+        // Only after "View board": the position that is shown comes from here.
+        private MoveLine _replay;
+        private ReplayControls _replayControls;
+
         private void Start()
         {
             _camera = Camera.main;
@@ -103,7 +108,7 @@ namespace ChessClient.Screens
         private void StartLocalGame()
         {
             var topLeft = new Vector2(0f, 1f);
-            UiFactory.CreateButton(_canvas, "Flip board", topLeft, new Vector2(30f, -30f), FlipBoard);
+            UiFactory.CreateButton(_canvas, "Flip board", topLeft, new Vector2(30f, -30f), () => FlipBoard(_game));
             UiFactory.CreateButton(_canvas, "Back to menu", topLeft, new Vector2(30f, -120f), AppFlow.Instance.GoToMain);
 
             _hud = new GameHud(_canvas);
@@ -144,7 +149,7 @@ namespace ChessClient.Screens
             _opponentAwayBox = CreateOpponentAwayBox();
             _picker = new PromotionPicker(_canvas);
             _controller = new GameController(
-                () => _online.Position, () => _online.CanMove,
+                () => ShownPosition, () => _online.CanMove,
                 move => _online.TryMove(move.From, move.To, move.Promotion), _boardView, _picker);
 
             _online.Changed += RefreshOnline;
@@ -166,8 +171,9 @@ namespace ChessClient.Screens
 
             _controller.Refresh();
             _hud.ShowText(OnlineGameTexts.Status(_online));
-            if (_online.Position != null) _hud.ShowMoves(_online.Position.History, _online.FirstMoveNumber);
-            ShowPlayers(_online.Position);
+            if (_replay != null) _hud.ShowReplay(_replay);
+            else if (_online.Position != null) _hud.ShowMoves(_online.Position.History, _online.FirstMoveNumber);
+            ShowPlayers(ShownPosition);
             ShowOnlineClocks();
 
             _resignButton.gameObject.SetActive(!over);
@@ -183,7 +189,7 @@ namespace ChessClient.Screens
             else if (!_online.IsReconnecting) CloseReconnectOverlay();
             ShowConnectionDetails();
 
-            // Once: "View board" closes it for good.
+            // Once: "View board" replaces it with the replay.
             if (over && !_endShown) OpenEndPanel();
         }
 
@@ -345,15 +351,40 @@ namespace ChessClient.Screens
             UiFactory.CreateButton(
                 _endPanel, OnlineGameTexts.BackToMenu, center, new Vector2(0f, -120f), BackToMenu);
             UiFactory.CreateButton(
-                _endPanel, OnlineGameTexts.ViewBoard, center, new Vector2(0f, -210f), CloseEndPanel);
+                _endPanel, OnlineGameTexts.ViewBoard, center, new Vector2(0f, -210f), StartReplay);
         }
 
-        private void CloseEndPanel()
+        // Only in an online match. Null before the server has sent the position.
+        private GameState ShownPosition => _replay != null ? _replay.Position : _online.Position;
+
+        private void StartReplay()
         {
             if (_endPanel == null) return;
 
             Destroy(_endPanel.gameObject);
             _endPanel = null;
+
+            // The match can end before its position arrives.
+            _replay = _online.CreateReplay();
+            if (_replay == null) return;
+
+            _replayControls = _hud.AddReplayControls(_canvas, _replay, ShowReplayPosition);
+            // Where the draw button was.
+            Button flip = UiFactory.CreateButton(
+                _canvas, "Flip board", new Vector2(0f, 1f), new Vector2(30f, -120f),
+                () => FlipBoard(ShownPosition));
+            // The arrow keys are for the moves.
+            flip.navigation = new Navigation { mode = Navigation.Mode.None };
+            ShowReplayPosition();
+        }
+
+        // The result and the clocks stay as they were at the end of the match.
+        private void ShowReplayPosition()
+        {
+            _controller.Refresh();
+            _hud.ShowReplay(_replay);
+            ShowPlayers(ShownPosition);
+            _replayControls.Refresh();
         }
 
         private void BackToMenu()
@@ -372,6 +403,7 @@ namespace ChessClient.Screens
                 {
                     ShowOnlineClocks();
                     ShowConnectionDetails();
+                    _replayControls?.ReadKeys();
                 }
 
                 return;
@@ -394,10 +426,10 @@ namespace ChessClient.Screens
             ShowPlayers(_game);
         }
 
-        private void FlipBoard()
+        private void FlipBoard(GameState position)
         {
             _boardView.Flip();
-            ShowPlayers(_game);
+            ShowPlayers(position);
         }
 
         // Each bar is on the same side as its player's pieces. The position is null until the

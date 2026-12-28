@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using Chess.Core;
+using ChessClient.Net;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,10 +17,13 @@ namespace ChessClient.UI
         private const float PanelWidth = 360f;
         private const float EdgeGap = 30f;
         private const float ClockHeight = 100f;
+        private const float Gap = 20f;
+
+        // What a clock takes from the height, with the gaps around it.
+        private const float ClockSpace = EdgeGap + ClockHeight + Gap;
 
         private readonly TextMeshProUGUI _status;
-        private readonly TextMeshProUGUI _moveList;
-        private readonly ScrollRect _moveScroll;
+        private readonly MoveListView _moveList;
         private readonly ClockPanel _topClock;
         private readonly ClockPanel _bottomClock;
 
@@ -33,14 +36,8 @@ namespace ChessClient.UI
             _topClock = new ClockPanel(canvas, new Vector2(1f, 1f), new Vector2(-EdgeGap, -EdgeGap));
             _bottomClock = new ClockPanel(canvas, new Vector2(1f, 0f), new Vector2(-EdgeGap, EdgeGap));
 
-            // The list fills the height between the two clocks.
-            float clockSpace = EdgeGap + ClockHeight + 20f;
-            _moveScroll = UiFactory.CreateScrollingText(canvas, "Move list", out _moveList);
-            var rect = (RectTransform)_moveScroll.transform;
-            rect.anchorMin = new Vector2(1f, 0f);
-            rect.anchorMax = new Vector2(1f, 1f);
-            rect.offsetMin = new Vector2(-EdgeGap - PanelWidth, clockSpace);
-            rect.offsetMax = new Vector2(-EdgeGap, -clockSpace);
+            _moveList = MoveListView.Create(canvas);
+            PlaceMoveList(ClockSpace);
         }
 
         public void ShowStatus(GameState game)
@@ -55,34 +52,27 @@ namespace ChessClient.UI
         }
 
         /// <summary>
-        /// Writes the history in numbered pairs. The first number and color come from the
-        /// starting position, which may be a FEN with black to move.
+        /// Shows the moves of a game in progress. The first number comes from the starting position,
+        /// which may be a FEN.
         /// </summary>
-        public void ShowMoves(IReadOnlyList<MoveRecord> history, int firstMoveNumber)
+        public void ShowMoves(IReadOnlyList<MoveRecord> history, int firstMoveNumber) =>
+            _moveList.ShowNewest(MoveListText.Write(history, firstMoveNumber));
+
+        /// <summary>Shows all the moves of a list, with the one of the position marked.</summary>
+        public void ShowReplay(MoveLine line) =>
+            _moveList.ShowCurrent(MoveListText.Write(line.MainLine, line.FirstMoveNumber), line.Ply);
+
+        /// <summary>Adds the buttons to step through a list of moves, and makes its moves clickable.</summary>
+        /// <param name="moved">Called after going to another position.</param>
+        public ReplayControls AddReplayControls(RectTransform canvas, MoveLine line, Action moved)
         {
-            var text = new StringBuilder();
-            int number = firstMoveNumber;
-
-            for (int i = 0; i < history.Count; i++)
+            PlaceMoveList(ClockSpace + ReplayControls.Height + Gap);
+            _moveList.MoveClicked += ply =>
             {
-                MoveRecord record = history[i];
-                if (record.Piece.Color == PlayerColor.White)
-                {
-                    text.Append(number).Append(". ").Append(record.San);
-                }
-                else
-                {
-                    if (i == 0) text.Append(number).Append("...");
-                    text.Append("   ").Append(record.San).Append('\n');
-                    number++;
-                }
-            }
-
-            _moveList.text = text.ToString();
-
-            // Keep the newest move visible.
-            Canvas.ForceUpdateCanvases();
-            _moveScroll.verticalNormalizedPosition = 0f;
+                line.GoToMainLine(ply);
+                moved();
+            };
+            return new ReplayControls(canvas, line, EdgeGap, ClockSpace, PanelWidth, moved);
         }
 
         /// <summary>
@@ -99,6 +89,16 @@ namespace ChessClient.UI
             _topClock.Show(
                 top, top == PlayerColor.White ? white : black, running == top,
                 running == top ? runningNote : null);
+        }
+
+        // The list fills the height from this distance to the top clock.
+        private void PlaceMoveList(float bottom)
+        {
+            var rect = (RectTransform)_moveList.transform;
+            rect.anchorMin = new Vector2(1f, 0f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.offsetMin = new Vector2(-EdgeGap - PanelWidth, bottom);
+            rect.offsetMax = new Vector2(-EdgeGap, -ClockSpace);
         }
 
         private static string DescribeStatus(GameState game)
