@@ -1,4 +1,5 @@
 using System;
+using ChessClient.Net;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -19,8 +20,8 @@ namespace ChessClient.UI
         private TextMeshProUGUI _label;
         private RectTransform _mark;
 
-        /// <summary>Raised with the ply of the clicked move.</summary>
-        public event Action<int> MoveClicked;
+        /// <summary>Raised with the ply of the clicked move, and whether it is in the side line.</summary>
+        public event Action<int, bool> MoveClicked;
 
         public static MoveListView Create(RectTransform canvas)
         {
@@ -51,12 +52,12 @@ namespace ChessClient.UI
             _scroll.verticalNormalizedPosition = 0f;
         }
 
-        /// <summary>Shows the moves with this ply marked and in sight. 0 is the start, before them all.</summary>
-        public void ShowCurrent(string text, int ply)
+        /// <summary>Shows the moves with this one marked and in sight. The start, ply 0, is before them all.</summary>
+        public void ShowCurrent(string text, int ply, bool inSideLine)
         {
             SetText(text);
 
-            bool found = TryFindMove(ply, out Rect move);
+            bool found = TryFindMove(MoveListText.LinkId(ply, inSideLine), out Rect move);
             _mark.gameObject.SetActive(found);
             if (!found)
             {
@@ -79,8 +80,10 @@ namespace ChessClient.UI
             if (click.dragging || click.button != PointerEventData.InputButton.Left) return;
 
             int link = TMP_TextUtilities.FindIntersectingLink(_label, click.position, click.pressEventCamera);
-            if (link >= 0 && int.TryParse(_label.textInfo.linkInfo[link].GetLinkID(), out int ply))
-                MoveClicked?.Invoke(ply);
+            if (link < 0) return;
+
+            string id = _label.textInfo.linkInfo[link].GetLinkID();
+            if (MoveListText.TryReadLinkId(id, out int ply, out bool inSideLine)) MoveClicked?.Invoke(ply, inSideLine);
         }
 
         private void SetText(string text)
@@ -98,11 +101,10 @@ namespace ChessClient.UI
         }
 
         // Where the move is written, as tall as its line.
-        private bool TryFindMove(int ply, out Rect move)
+        private bool TryFindMove(string id, out Rect move)
         {
             move = default;
             TMP_TextInfo info = _label.textInfo;
-            string id = ply.ToString();
             for (int i = 0; i < info.linkCount; i++)
             {
                 TMP_LinkInfo link = info.linkInfo[i];

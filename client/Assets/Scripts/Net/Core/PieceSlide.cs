@@ -60,6 +60,18 @@ namespace ChessClient.Net
             return slides;
         }
 
+        /// <summary>
+        /// Whether two positions are one move apart in the same line, forwards or backwards. The
+        /// arguments are the moves that led to each of them.
+        /// </summary>
+        public static bool IsOneMove(IReadOnlyList<MoveRecord> before, IReadOnlyList<MoveRecord> after)
+        {
+            if (System.Math.Abs(before.Count - after.Count) != 1) return false;
+
+            int common = System.Math.Min(before.Count, after.Count);
+            return common == 0 || before[common - 1].FenAfter == after[common - 1].FenAfter;
+        }
+
         public override string ToString() => From + "-" + To;
     }
 }

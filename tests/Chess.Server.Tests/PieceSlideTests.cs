@@ -46,6 +46,30 @@ public class PieceSlideTests
         Assert.Empty(PieceSlide.Between(new Dictionary<Square, Piece>(), GameState.NewGame().Board));
     }
 
+    [Theory]
+    [InlineData("", "e2e4", true)]
+    [InlineData("e2e4", "e2e4 e7e5", true)]
+    [InlineData("e2e4 e7e5", "e2e4", true)]
+    [InlineData("e2e4", "e2e4", false)]
+    [InlineData("", "e2e4 e7e5", false)]
+    // From one line to another.
+    [InlineData("e2e4 c7c5 g1f3", "e2e4 e7e5", false)]
+    [InlineData("e2e4 c7c5", "e2e4 e7e5 g1f3", false)]
+    [InlineData("d2d4", "e2e4 e7e5", false)]
+    public void OnlyPositionsOfTheSameLineAreOneMoveApart(string before, string after, bool expected)
+    {
+        Assert.Equal(expected, PieceSlide.IsOneMove(History(before), History(after)));
+    }
+
+    private static IReadOnlyList<MoveRecord> History(string moves)
+    {
+        GameState game = GameState.NewGame();
+        foreach (string move in moves.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            Assert.True(game.TryApply(new Move(At(move[..2]), At(move[2..]))));
+
+        return game.History;
+    }
+
     private static Dictionary<Square, Piece> Pieces(GameState game) =>
         game.Board.Squares().Where(square => game.Board[square] != null)
             .ToDictionary(square => square, square => game.Board[square]);

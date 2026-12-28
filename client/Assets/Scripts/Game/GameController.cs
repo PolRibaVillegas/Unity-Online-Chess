@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Chess.Core;
 using ChessClient.Net;
@@ -20,8 +21,8 @@ namespace ChessClient.Game
         private readonly PromotionPicker _picker;
         private readonly MoveInput _input = new MoveInput();
 
-        // How many moves led to the position on the board. Null before the first one is shown.
-        private int? _shownMoves;
+        // The moves that led to the position on the board. Null before the first one is shown.
+        private IReadOnlyList<MoveRecord> _shownMoves;
 
         // Where the piece of the move that is being played already is: dropped, or waiting to promote.
         private Square? _droppedOn;
@@ -66,11 +67,12 @@ namespace ChessClient.Game
             // Otherwise a piece is still being dragged, or waits for the promotion to be chosen.
             if (!_input.Selected.HasValue) _boardView.PutBack(true);
 
-            // Only a single move slides, played or taken back. After a jump, like when reconnecting, the
-            // pieces are simply placed.
-            bool slide = _shownMoves.HasValue && Math.Abs(game.History.Count - _shownMoves.Value) == 1;
+            // Only a single move slides, played or taken back. After a jump, like when reconnecting or
+            // when a replay goes to another line, the pieces are simply placed.
+            bool slide = _shownMoves != null && PieceSlide.IsOneMove(_shownMoves, game.History);
             _boardView.Show(game.Board, slide, _droppedOn);
-            _shownMoves = game.History.Count;
+            // A copy, because the game adds the next moves to its own list.
+            _shownMoves = game.History.ToArray();
 
             MoveRecord last = game.History.Count > 0 ? game.History[game.History.Count - 1] : null;
             _boardView.ShowLastMove(last?.Move.From, last?.Move.To);
@@ -128,8 +130,11 @@ namespace ChessClient.Game
                 CancelMove);
         }
 
-        // Leaves nothing selected, so that no later press can finish the move by accident.
-        private void CancelMove()
+        /// <summary>
+        /// Cancels a move that is being chosen, also by dragging or at the promotion. It leaves nothing
+        /// selected, so that no later press can finish the move by accident.
+        /// </summary>
+        public void CancelMove()
         {
             _picker.Close();
             _input.Clear();

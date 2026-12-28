@@ -7,6 +7,7 @@ using ChessClient.UI;
 using ChessClient.Views;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
 using UnityEngine.UI;
 
 namespace ChessClient.Screens
@@ -15,7 +16,7 @@ namespace ChessClient.Screens
     /// Sets up the Game scene. Opened from the menu, it is a local game: board, controller, HUD and
     /// a local clock. Opened for an online match, it shows what OnlineGame holds, as the server
     /// decides it, the draw offers and the dialogs for resigning and for the end of the game. After
-    /// the match, "View board" starts the replay of its moves.
+    /// the match, "View board" starts the replay of its moves, where other moves can be tried.
     /// It also keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
@@ -70,6 +71,7 @@ namespace ChessClient.Screens
         // Only after "View board": the position that is shown comes from here.
         private MoveLine _replay;
         private ReplayControls _replayControls;
+        private Button _backToGame;
 
         private void Start()
         {
@@ -149,8 +151,11 @@ namespace ChessClient.Screens
             _opponentAwayBox = CreateOpponentAwayBox();
             _picker = new PromotionPicker(_canvas);
             _controller = new GameController(
-                () => ShownPosition, () => _online.CanMove,
-                move => _online.TryMove(move.From, move.To, move.Promotion), _boardView, _picker);
+                () => ShownPosition, () => _replay != null || _online.CanMove,
+                move => _replay != null
+                    ? _replay.TryMove(move)
+                    : _online.TryMove(move.From, move.To, move.Promotion),
+                _boardView, _picker);
 
             _online.Changed += RefreshOnline;
             RefreshOnline();
@@ -170,7 +175,7 @@ namespace ChessClient.Screens
             bool over = _online.Phase == OnlineGamePhase.Over;
 
             _controller.Refresh();
-            _hud.ShowText(OnlineGameTexts.Status(_online));
+            ShowOnlineStatus();
             if (_replay != null) _hud.ShowReplay(_replay);
             else if (_online.Position != null) _hud.ShowMoves(_online.Position.History, _online.FirstMoveNumber);
             ShowPlayers(ShownPosition);
@@ -370,21 +375,43 @@ namespace ChessClient.Screens
 
             _replayControls = _hud.AddReplayControls(_canvas, _replay, ShowReplayPosition);
             // Where the draw button was.
-            Button flip = UiFactory.CreateButton(
-                _canvas, "Flip board", new Vector2(0f, 1f), new Vector2(30f, -120f),
-                () => FlipBoard(ShownPosition));
-            // The arrow keys are for the moves.
-            flip.navigation = new Navigation { mode = Navigation.Mode.None };
+            CreateReplayButton("Flip board", -120f, () => FlipBoard(ShownPosition));
+            _backToGame = CreateReplayButton("Back to game", -210f, () =>
+            {
+                _replay.GoToMainLine(_replay.SideLineStart);
+                ShowReplayPosition();
+            });
+            _controller.MoveApplied += ShowReplayPosition;
             ShowReplayPosition();
         }
 
-        // The result and the clocks stay as they were at the end of the match.
+        private Button CreateReplayButton(string text, float y, UnityAction onClick)
+        {
+            Button button = UiFactory.CreateButton(_canvas, text, new Vector2(0f, 1f), new Vector2(30f, y), onClick);
+            // The arrow keys are for the moves.
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            return button;
+        }
+
+        // After a move on the board, or after going to another position. The clocks stay as they were
+        // at the end of the match.
         private void ShowReplayPosition()
         {
+            // The arrow keys also work while a piece is dragged or a promotion is chosen.
+            _controller.CancelMove();
             _controller.Refresh();
+            ShowOnlineStatus();
             _hud.ShowReplay(_replay);
             ShowPlayers(ShownPosition);
             _replayControls.Refresh();
+            _backToGame.gameObject.SetActive(_replay.IsInSideLine);
+        }
+
+        // The result belongs to the match, so a side line shows its own status.
+        private void ShowOnlineStatus()
+        {
+            if (_replay != null && _replay.IsInSideLine) _hud.ShowStatus(_replay.Position, "Side line");
+            else _hud.ShowText(OnlineGameTexts.Status(_online));
         }
 
         private void BackToMenu()

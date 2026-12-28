@@ -40,9 +40,11 @@ namespace ChessClient.UI
             PlaceMoveList(ClockSpace);
         }
 
-        public void ShowStatus(GameState game)
+        /// <param name="title">A line above the status, or null.</param>
+        public void ShowStatus(GameState game, string title = null)
         {
-            _status.text = DescribeStatus(game);
+            string status = DescribeStatus(game);
+            _status.text = title == null ? status : title + "\n" + status;
         }
 
         /// <summary>Replaces the status with a plain text.</summary>
@@ -60,16 +62,17 @@ namespace ChessClient.UI
 
         /// <summary>Shows all the moves of a list, with the one of the position marked.</summary>
         public void ShowReplay(MoveLine line) =>
-            _moveList.ShowCurrent(MoveListText.Write(line.MainLine, line.FirstMoveNumber), line.Ply);
+            _moveList.ShowCurrent(MoveListText.Write(line), line.Ply, line.IsInSideLine);
 
         /// <summary>Adds the buttons to step through a list of moves, and makes its moves clickable.</summary>
         /// <param name="moved">Called after going to another position.</param>
         public ReplayControls AddReplayControls(RectTransform canvas, MoveLine line, Action moved)
         {
             PlaceMoveList(ClockSpace + ReplayControls.Height + Gap);
-            _moveList.MoveClicked += ply =>
+            _moveList.MoveClicked += (ply, inSideLine) =>
             {
-                line.GoToMainLine(ply);
+                if (inSideLine) line.GoToSideLine(ply);
+                else line.GoToMainLine(ply);
                 moved();
             };
             return new ReplayControls(canvas, line, EdgeGap, ClockSpace, PanelWidth, moved);
