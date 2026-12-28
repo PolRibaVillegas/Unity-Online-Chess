@@ -330,7 +330,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 ### Phase 11: Board and analysis
 **Goal:** a better board, and tools to review and try moves. Everything must be reusable in the custom game.
 
-Client only: the server, the protocol and the database do not change, so version 0.10.1 still works with the server.
+Client only: the server, the protocol and the database do not change, so version 0.10.1 still works with the server. This phase is version 0.11.0.
 
 Replay, trying other lines, the analysis board and, in Phase 12, watching a match all need the same thing: a list of moves to step through and branch from. It is built once, in `Net/Core` without Unity APIs, so it can be tested.
 
