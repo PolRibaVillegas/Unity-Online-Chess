@@ -55,8 +55,8 @@ namespace ChessClient.UI
             return button;
         }
 
-        // Like PieceView: its image, or a disc with its letter.
-        private static void AddPiece(RectTransform cell, Piece piece, float squareSize)
+        /// <summary>Draws a piece in the middle of a cell: its image, or a disc with its letter, like PieceView.</summary>
+        public static void AddPiece(RectTransform cell, Piece piece, float squareSize)
         {
             var center = new Vector2(0.5f, 0.5f);
             Sprite sprite = PieceSprites.Find(piece.Type, piece.Color);

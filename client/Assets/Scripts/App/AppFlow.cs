@@ -86,6 +86,8 @@ namespace ChessClient.App
         {
             if (Instance != null) return;
 
+            GameOptions.Apply();
+
             var host = new GameObject(nameof(AppFlow));
             Instance = host.AddComponent<AppFlow>();
             DontDestroyOnLoad(host);

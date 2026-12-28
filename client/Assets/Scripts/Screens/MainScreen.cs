@@ -11,7 +11,7 @@ namespace ChessClient.Screens
 {
     /// <summary>
     /// The main menu: who is logged in, the search for an online match, the local game, the analysis
-    /// board and logout.
+    /// board, the options and logout.
     /// The search itself is in <see cref="MatchmakingClient"/>, which stays across scenes.
     /// </summary>
     public sealed class MainScreen : MonoBehaviour
@@ -48,9 +48,11 @@ namespace ChessClient.Screens
                 canvas, MatchmakingTexts.FindMatch, center, new Vector2(0f, 20f), OnMainButton);
             _mainButtonLabel = _mainButton.GetComponentInChildren<TextMeshProUGUI>();
             _localButton = UiFactory.CreateButton(
-                canvas, "Play local game", center, new Vector2(0f, -70f), AppFlow.Instance.GoToGame);
-            UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -160f), AppFlow.Instance.LogOut);
-            UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -250f), AppFlow.Quit);
+                canvas, "Play local game", center, new Vector2(0f, -60f), AppFlow.Instance.GoToGame);
+            UiFactory.CreateButton(
+                canvas, "Options", center, new Vector2(0f, -140f), () => OptionsPanel.Open(canvas));
+            UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -220f), AppFlow.Instance.LogOut);
+            UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -300f), AppFlow.Quit);
             CreateAnalysisBoard(canvas);
             ConnectionPanel.Create(canvas);
             UiFactory.CreateVersionLabel(canvas);
