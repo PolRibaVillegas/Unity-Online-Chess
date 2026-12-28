@@ -44,6 +44,7 @@ namespace ChessClient.Views
         // The pieces on the board now. The Board they came from changes when a move is played on it.
         private readonly Dictionary<Square, Piece> _shown = new Dictionary<Square, Piece>();
         private readonly List<Slide> _slides = new List<Slide>();
+        private readonly List<Action> _whenSettled = new List<Action>();
         private readonly HashSet<Square> _targets = new HashSet<Square>();
         private readonly List<TextMeshPro> _fileLabels = new List<TextMeshPro>();
         private readonly List<TextMeshPro> _rankLabels = new List<TextMeshPro>();
@@ -139,6 +140,13 @@ namespace ChessClient.Views
                 if (piece.To != droppedOn && piece.To != _lifted)
                     StartSlide(piece.To, LocalPositionOf(piece.From), LocalPositionOf(piece.To));
             }
+        }
+
+        /// <summary>Does this when the pieces have finished sliding, or at once if none is.</summary>
+        public void WhenSettled(Action action)
+        {
+            if (_slides.Count == 0) action();
+            else _whenSettled.Add(action);
         }
 
         /// <summary>Makes the piece on this square follow the mouse, inside the board, until PutBack or WaitOn.</summary>
@@ -377,6 +385,12 @@ namespace ChessClient.Views
             }
 
             _slides.Clear();
+            if (_whenSettled.Count == 0) return;
+
+            // Copied, because an action can add another one.
+            Action[] actions = _whenSettled.ToArray();
+            _whenSettled.Clear();
+            foreach (Action action in actions) action();
         }
 
         private void HideCoveredPiece()

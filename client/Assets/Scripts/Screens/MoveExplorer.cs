@@ -41,6 +41,7 @@ namespace ChessClient.Screens
                 Show();
             });
             controller.MoveApplied += Show;
+            controller.SoundsBackwards = true;
             Show();
         }
 

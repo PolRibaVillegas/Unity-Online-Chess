@@ -215,6 +215,23 @@ The version shown in the corner of the login and main screens is **Edit > Projec
 - **Buttons:** long hexagons, all made by `UiFactory.CreateButton`.
 - **Hive:** drawn by code (`HiveBackground`): behind the menus, and darker behind the board. The promotion cells (`PromotionPicker`) are too.
 
+### Sounds
+
+All sounds are in `client/Assets/Resources/Sounds/`, as `.wav` or `.ogg`, and are found by the name of the file. To change one, replace the file and keep its name and extension. A sound without a file is silent. Only add sounds whose license allows sharing them.
+
+| Folder | Sounds |
+|---|---|
+| `Pieces/Default/` | the moves of every piece, see below |
+| `Pieces/<id>/` | optional: the sounds of one piece, with its `PieceType` id (`knight`) |
+| `Game/` | `match-found`, `game-end`, `low-time` |
+| `Menu/` | `button-press`, `button-hover`, `search-start` |
+
+- **Moves:** the name is an action (`move`, `capture`, `castle`, `long-castle` or `en-passant`), then `-promotion` and then `-check` or `-checkmate`, if they apply: `capture-promotion-check`.
+- **Missing combinations** are built from their parts, played together: `capture` and `check`. So `move`, `capture`, `check` and `checkmate` are enough for every move. `long-castle` falls back to `castle`, `castle` to `move`, and `en-passant` to `capture`.
+- **A piece with its own sound** for one of the parts uses it instead of a default sound for the whole combination.
+- **Several versions:** with `move-1`, `move-2` and so on, one is chosen at random each time.
+- **Code:** `MoveSounds` chooses the sounds and `GameSounds` plays them. The volumes are in **Settings**, in the main menu.
+
 ### Tests
 
 ```powershell

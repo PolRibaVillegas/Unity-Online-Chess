@@ -28,6 +28,7 @@ namespace ChessClient.Screens
         // Real time, so the timer stays correct if the window loses focus and Unity pauses.
         private float _searchStartedAt;
         private bool _wasSearching;
+        private bool _searchSoundPending;
         private int _shownSeconds = -1;
 
         private void Start()
@@ -115,6 +116,12 @@ namespace ChessClient.Screens
         {
             if (_matchmaking == null || _matchmaking.State != MatchmakingState.Searching) return;
 
+            if (_searchSoundPending && Time.realtimeSinceStartup >= GameSounds.ButtonPressEnd)
+            {
+                _searchSoundPending = false;
+                GameSounds.Play(GameSounds.SearchStart);
+            }
+
             // The text only changes once a second.
             if ((int)(Time.realtimeSinceStartup - _searchStartedAt) != _shownSeconds) ShowStatus();
         }
@@ -146,6 +153,8 @@ namespace ChessClient.Screens
 
             bool searching = _matchmaking.State == MatchmakingState.Searching;
             if (searching && !_wasSearching) _searchStartedAt = Time.realtimeSinceStartup;
+            // After the sound of the button, unless the search ends first.
+            _searchSoundPending = searching && (_searchSoundPending || !_wasSearching);
             _wasSearching = searching;
 
             _mainButtonLabel.text = MatchmakingTexts.ButtonLabel(_matchmaking.State);

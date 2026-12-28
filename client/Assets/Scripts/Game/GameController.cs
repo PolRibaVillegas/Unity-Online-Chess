@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Chess.Core;
+using ChessClient.App;
 using ChessClient.Net;
 using ChessClient.Views;
 
@@ -29,6 +30,12 @@ namespace ChessClient.Game
 
         /// <summary>Raised after the player's move has been taken and shown on the board.</summary>
         public event Action MoveApplied;
+
+        /// <summary>
+        /// Whether a move that is taken back sounds. For going through a list of moves: in a match,
+        /// it is a move that the server refused.
+        /// </summary>
+        public bool SoundsBackwards { get; set; }
 
         /// <param name="position">The position to show, or null if there is none yet. Asked every time.</param>
         /// <param name="acceptsMoves">Whether the player may choose a move now.</param>
@@ -70,7 +77,11 @@ namespace ChessClient.Game
             // Only a single move slides, played or taken back. After a jump, like when reconnecting or
             // when a replay goes to another line, the pieces are simply placed.
             bool slide = _shownMoves != null && PieceSlide.IsOneMove(_shownMoves, game.History);
+            Action sound = slide ? SoundTo(game) : null;
             _boardView.Show(game.Board, slide, _droppedOn);
+            // With the piece: when it arrives, or now if the player has already put it there.
+            if (_droppedOn.HasValue) sound?.Invoke();
+            else if (sound != null) _boardView.WhenSettled(sound);
             // A copy, because the game adds the next moves to its own list.
             _shownMoves = game.History.ToArray();
 
@@ -78,6 +89,15 @@ namespace ChessClient.Game
             _boardView.ShowLastMove(last?.Move.From, last?.Move.To);
             _boardView.ShowCheck(game.CheckedSquare);
             ShowSelection();
+        }
+
+        // For a position that is one move away from the one on the board.
+        private Action SoundTo(GameState game)
+        {
+            if (game.History.Count > _shownMoves.Count) return GameSounds.OfLastMove(game);
+
+            MoveRecord takenBack = _shownMoves[_shownMoves.Count - 1];
+            return SoundsBackwards ? GameSounds.OfPlainMove(takenBack.Piece.Type) : null;
         }
 
         private void OnSquarePressed(Square square)

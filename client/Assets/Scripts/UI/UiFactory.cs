@@ -154,6 +154,7 @@ namespace ChessClient.UI
             image.color = Theme.Button;
             image.alphaHitTestMinimumThreshold = 0.5f;
             button.targetGraphic = image;
+            ButtonSounds.Add(button, press: true);
             button.onClick.AddListener(onClick);
 
             var center = new Vector2(0.5f, 0.5f);
@@ -182,9 +183,10 @@ namespace ChessClient.UI
         /// An empty button in the shape of <see cref="PlaceholderSprites.Hexagon"/>. The corners of
         /// its rectangle, which overlap the next cells, do not take clicks.
         /// </summary>
+        /// <param name="pressSound">False if what the button does has its own sound.</param>
         public static Button CreateHexagonButton(
             RectTransform parent, string name, Vector2 anchor, Vector2 position, float height, Color color,
-            UnityAction onClick)
+            UnityAction onClick, bool pressSound = true)
         {
             Image image = CreatePanel(parent, name + " Button", anchor, position, new Vector2(height, height));
             image.sprite = PlaceholderSprites.Hexagon;
@@ -193,6 +195,7 @@ namespace ChessClient.UI
 
             var button = image.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
+            ButtonSounds.Add(button, pressSound);
             button.onClick.AddListener(onClick);
             return button;
         }

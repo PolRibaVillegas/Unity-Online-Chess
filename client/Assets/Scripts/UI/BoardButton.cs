@@ -51,6 +51,7 @@ namespace ChessClient.UI
             colors.disabledColor = new Color(0f, 0f, 0f, 0.55f);
             button.colors = colors;
             button.targetGraphic = light;
+            ButtonSounds.Add(button, press: true);
             button.onClick.AddListener(onClick);
             return button;
         }

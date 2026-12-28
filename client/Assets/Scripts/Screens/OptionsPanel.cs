@@ -42,7 +42,12 @@ namespace ChessClient.Screens
                 panel, name, 34f, new Vector2(0.5f, 0.5f), new Vector2(x, 285f), new Vector2(ColumnDistance, 50f));
             VolumeBoard board = VolumeBoard.Create(
                 panel, new Vector2(x, -35f), 70f, pawn, GameOptions.VolumeCell(kind));
-            board.CellChanged += cell => GameOptions.SetVolumeCell(kind, cell);
+            board.CellChanged += cell =>
+            {
+                GameOptions.SetVolumeCell(kind, cell);
+                // A sample, of the kind of sound that changed. There is no music yet.
+                if (kind != VolumeKind.Music) GameSounds.OfPlainMove()();
+            };
         }
     }
 }

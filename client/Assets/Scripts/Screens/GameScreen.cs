@@ -1,5 +1,6 @@
 using System;
 using Chess.Core;
+using Chess.Protocol.Messages;
 using ChessClient.App;
 using ChessClient.Game;
 using ChessClient.Net;
@@ -45,6 +46,8 @@ namespace ChessClient.Screens
         private string _blackName = "Black";
         private LocalClock _clock;
         private int _firstMoveNumber;
+        private readonly LowTimeAlarm _whiteLowTime = new LowTimeAlarm();
+        private readonly LowTimeAlarm _blackLowTime = new LowTimeAlarm();
 
         // Only in an online match.
         private OnlineGame _online;
@@ -372,6 +375,10 @@ namespace ChessClient.Screens
         private void OpenEndPanel()
         {
             _endShown = true;
+            // A checkmate already has its own sound.
+            if (_online.Reason != GameOverReasons.Checkmate)
+                _boardView.WhenSettled(() => GameSounds.Play(GameSounds.GameEnd));
+
             _endPanel = UiFactory.CreateOverlay(_canvas, "End of game");
             var center = new Vector2(0.5f, 0.5f);
             UiFactory.CreateLabel(
@@ -439,6 +446,9 @@ namespace ChessClient.Screens
                     _explorer?.ReadKeys();
                 }
 
+                if (_online.Phase == OnlineGamePhase.Playing)
+                    CheckLowTime(_online.MyColor, _online.SecondsLeft(_online.MyColor));
+
                 return;
             }
 
@@ -448,9 +458,17 @@ namespace ChessClient.Screens
             if (_clock == null) return;
 
             UpdateClock();
+            CheckLowTime(PlayerColor.White, _clock.Remaining(PlayerColor.White));
+            CheckLowTime(PlayerColor.Black, _clock.Remaining(PlayerColor.Black));
             _hud.ShowClocks(
                 _clock.Remaining(PlayerColor.White), _clock.Remaining(PlayerColor.Black),
                 _clock.Running, _boardView.Orientation);
+        }
+
+        private void CheckLowTime(PlayerColor color, double secondsLeft)
+        {
+            LowTimeAlarm alarm = color == PlayerColor.White ? _whiteLowTime : _blackLowTime;
+            if (alarm.Rings(secondsLeft)) GameSounds.Play(GameSounds.LowTime);
         }
 
         private void OnPositionChanged()

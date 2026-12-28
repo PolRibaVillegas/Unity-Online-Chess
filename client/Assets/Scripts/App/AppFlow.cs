@@ -78,6 +78,9 @@ namespace ChessClient.App
         // given back in the same batch of messages has opened the Game scene.
         private bool _mainPending;
 
+        // Until a match is found or the search ends.
+        private bool _searching;
+
         // The server refused this version of the game. Its screen stays until the game is closed.
         private bool _versionRefused;
 
@@ -91,6 +94,7 @@ namespace ChessClient.App
             var host = new GameObject(nameof(AppFlow));
             Instance = host.AddComponent<AppFlow>();
             DontDestroyOnLoad(host);
+            GameSounds.AddTo(host);
 
             // "-server", then server.txt next to the .exe, then this PC. The editor has no such file.
             string serverFile = Application.isEditor
@@ -132,6 +136,7 @@ namespace ChessClient.App
             // The game starts before the scene changes, because "match_state" follows at once.
             Instance.Matchmaking.MatchFound += Instance.Online.Begin;
             Instance.Matchmaking.MatchFound += Instance.OnMatchFound;
+            Instance.Matchmaking.Changed += Instance.OnMatchmakingChanged;
             Instance.Matchmaking.MatchEnded += Instance.OnMatchEnded;
             Instance.Matchmaking.MissedResult += Instance.OnMissedResult;
             Instance.Matchmaking.EloChanged += Instance.OnEloChanged;
@@ -201,10 +206,23 @@ namespace ChessClient.App
         // Both players go to the Game scene as soon as they are paired, or given back their match.
         private void OnMatchFound(MatchInfo match)
         {
+            // Not for a match that is given back after a disconnection.
+            if (_searching) GameSounds.Play(GameSounds.MatchFound);
+            _searching = false;
+
             _matchNotice = null;
             _mainPending = false;
             OnlineGameRequested = true;
             SceneManager.LoadScene(SceneNames.Game);
+        }
+
+        // When a match is found, the state changes first, so the search is remembered until then.
+        private void OnMatchmakingChanged()
+        {
+            if (Matchmaking.State == MatchmakingState.InMatch) return;
+
+            // Busy: with an opponent already waiting, the match can arrive before the search is confirmed.
+            _searching = Matchmaking.State == MatchmakingState.Searching || Matchmaking.IsBusy;
         }
 
         // The result of a game that ended while the player was away.

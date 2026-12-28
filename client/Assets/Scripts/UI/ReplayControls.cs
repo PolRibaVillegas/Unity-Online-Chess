@@ -73,7 +73,7 @@ namespace ChessClient.UI
                 {
                     go();
                     _moved();
-                });
+                }, pressSound: false);
             // Otherwise the arrow keys would also move the selection from button to button.
             button.navigation = new Navigation { mode = Navigation.Mode.None };
 
