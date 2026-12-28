@@ -430,8 +430,7 @@ namespace ChessClient.Views
 
             var spriteRenderer = host.AddComponent<SpriteRenderer>();
             spriteRenderer.sprite = PlaceholderSprites.Square;
-            // a1 is a dark square.
-            spriteRenderer.color = (square.File + square.Rank) % 2 == 0 ? Theme.DarkSquare : Theme.LightSquare;
+            spriteRenderer.color = Theme.SquareColor(square.File, square.Rank);
             spriteRenderer.sortingOrder = SquareOrder;
 
             _squares.Add(square, host.transform);

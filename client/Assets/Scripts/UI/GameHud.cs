@@ -19,25 +19,30 @@ namespace ChessClient.UI
         private const float ClockHeight = 100f;
         private const float Gap = 20f;
 
-        // What a clock takes from the height, with the gaps around it.
-        private const float ClockSpace = EdgeGap + ClockHeight + Gap;
+        // Left free above and below the move list, for the clocks if there are any.
+        private readonly float _verticalSpace;
 
         private readonly TextMeshProUGUI _status;
         private readonly MoveListView _moveList;
         private readonly ClockPanel _topClock;
         private readonly ClockPanel _bottomClock;
 
-        public GameHud(RectTransform canvas)
+        /// <param name="withClocks">Without them, the move list takes their place. Do not call ShowClocks then.</param>
+        public GameHud(RectTransform canvas, bool withClocks = true)
         {
             var left = new Vector2(0f, 0.5f);
             _status = UiFactory.CreateLabel(
                 canvas, "", 40f, left, new Vector2(EdgeGap, 0f), new Vector2(PanelWidth, 300f));
 
-            _topClock = new ClockPanel(canvas, new Vector2(1f, 1f), new Vector2(-EdgeGap, -EdgeGap));
-            _bottomClock = new ClockPanel(canvas, new Vector2(1f, 0f), new Vector2(-EdgeGap, EdgeGap));
+            _verticalSpace = withClocks ? EdgeGap + ClockHeight + Gap : EdgeGap;
+            if (withClocks)
+            {
+                _topClock = new ClockPanel(canvas, new Vector2(1f, 1f), new Vector2(-EdgeGap, -EdgeGap));
+                _bottomClock = new ClockPanel(canvas, new Vector2(1f, 0f), new Vector2(-EdgeGap, EdgeGap));
+            }
 
             _moveList = MoveListView.Create(canvas);
-            PlaceMoveList(ClockSpace);
+            PlaceMoveList(_verticalSpace);
         }
 
         /// <param name="title">A line above the status, or null.</param>
@@ -68,14 +73,14 @@ namespace ChessClient.UI
         /// <param name="moved">Called after going to another position.</param>
         public ReplayControls AddReplayControls(RectTransform canvas, MoveLine line, Action moved)
         {
-            PlaceMoveList(ClockSpace + ReplayControls.Height + Gap);
+            PlaceMoveList(_verticalSpace + ReplayControls.Height + Gap);
             _moveList.MoveClicked += (ply, inSideLine) =>
             {
                 if (inSideLine) line.GoToSideLine(ply);
                 else line.GoToMainLine(ply);
                 moved();
             };
-            return new ReplayControls(canvas, line, EdgeGap, ClockSpace, PanelWidth, moved);
+            return new ReplayControls(canvas, line, EdgeGap, _verticalSpace, PanelWidth, moved);
         }
 
         /// <summary>
@@ -94,14 +99,14 @@ namespace ChessClient.UI
                 running == top ? runningNote : null);
         }
 
-        // The list fills the height from this distance to the top clock.
+        // The list fills the height from this distance to the top clock, or to the top.
         private void PlaceMoveList(float bottom)
         {
             var rect = (RectTransform)_moveList.transform;
             rect.anchorMin = new Vector2(1f, 0f);
             rect.anchorMax = new Vector2(1f, 1f);
             rect.offsetMin = new Vector2(-EdgeGap - PanelWidth, bottom);
-            rect.offsetMax = new Vector2(-EdgeGap, -ClockSpace);
+            rect.offsetMax = new Vector2(-EdgeGap, -_verticalSpace);
         }
 
         private static string DescribeStatus(GameState game)

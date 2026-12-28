@@ -1,3 +1,4 @@
+using Chess.Core;
 using ChessClient.App;
 using ChessClient.Net;
 using ChessClient.UI;
@@ -9,7 +10,8 @@ using UnityEngine.UI;
 namespace ChessClient.Screens
 {
     /// <summary>
-    /// The main menu: who is logged in, the search for an online match, the local game and logout.
+    /// The main menu: who is logged in, the search for an online match, the local game, the analysis
+    /// board and logout.
     /// The search itself is in <see cref="MatchmakingClient"/>, which stays across scenes.
     /// </summary>
     public sealed class MainScreen : MonoBehaviour
@@ -21,6 +23,7 @@ namespace ChessClient.Screens
         private Button _mainButton;
         private TextMeshProUGUI _mainButtonLabel;
         private Button _localButton;
+        private Button _analysisButton;
 
         // Real time, so the timer stays correct if the window loses focus and Unity pauses.
         private float _searchStartedAt;
@@ -48,6 +51,7 @@ namespace ChessClient.Screens
                 canvas, "Play local game", center, new Vector2(0f, -70f), AppFlow.Instance.GoToGame);
             UiFactory.CreateButton(canvas, "Log out", center, new Vector2(0f, -160f), AppFlow.Instance.LogOut);
             UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -250f), AppFlow.Quit);
+            CreateAnalysisBoard(canvas);
             ConnectionPanel.Create(canvas);
             UiFactory.CreateVersionLabel(canvas);
 
@@ -60,6 +64,27 @@ namespace ChessClient.Screens
 
             ShowPlayer();
             Refresh();
+        }
+
+        // On the right, under the texts at the top, which can be long. The left side is free.
+        private void CreateAnalysisBoard(RectTransform canvas)
+        {
+            const float squareSize = 57f;
+            const float top = 70f;
+            var topRight = new Vector2(1f, 1f);
+            var middleRight = new Vector2(1f, 0.5f);
+
+            _analysisButton = BoardButton.Create(
+                canvas, "Analysis board", Variant.Standard, middleRight, Vector2.zero, squareSize,
+                AppFlow.Instance.GoToAnalysis);
+            var board = (RectTransform)_analysisButton.transform;
+            board.pivot = topRight;
+            board.anchoredPosition = new Vector2(-60f, top);
+
+            TextMeshProUGUI caption = UiFactory.CreateLabel(
+                canvas, "Analysis board", 36f, middleRight, Vector2.zero, new Vector2(board.sizeDelta.x, 50f));
+            caption.rectTransform.pivot = topRight;
+            caption.rectTransform.anchoredPosition = new Vector2(-60f, top - board.sizeDelta.y - 5f);
         }
 
         private void OnDestroy()
@@ -124,8 +149,10 @@ namespace ChessClient.Screens
             _mainButtonLabel.text = MatchmakingTexts.ButtonLabel(_matchmaking.State);
             _mainButton.interactable = _matchmaking.CanSearch || _matchmaking.CanCancel;
 
-            // The local game is a scene change, which must not happen under a search or a match.
-            _localButton.interactable = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy;
+            // Both change the scene, which must not happen under a search or a match.
+            bool free = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy;
+            _localButton.interactable = free;
+            _analysisButton.interactable = free;
 
             ShowStatus();
         }

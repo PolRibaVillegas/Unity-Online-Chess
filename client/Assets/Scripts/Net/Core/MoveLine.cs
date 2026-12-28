@@ -158,6 +158,19 @@ namespace ChessClient.Net
             return true;
         }
 
+        /// <summary>
+        /// Removes all the moves and goes to the start position. Only for a line that grows with its
+        /// moves: the one of a finished game never changes.
+        /// </summary>
+        public void Clear()
+        {
+            if (!_extendsMain) throw new InvalidOperationException("The moves of a finished game cannot be removed.");
+
+            _main.Clear();
+            _side.Clear();
+            GoTo(0, false);
+        }
+
         private static bool IsNext(List<MoveRecord> line, int index, MoveRecord played) =>
             index < line.Count && line[index].Move == played.Move;
 

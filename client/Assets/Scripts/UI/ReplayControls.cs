@@ -9,8 +9,8 @@ using UnityEngine.UI;
 namespace ChessClient.UI
 {
     /// <summary>
-    /// Four buttons, and the arrow keys, to step through a list of moves. They go between the move
-    /// list and the bottom clock.
+    /// Four buttons, and the arrow keys, to step through a list of moves. They go under the move
+    /// list.
     /// </summary>
     public sealed class ReplayControls
     {

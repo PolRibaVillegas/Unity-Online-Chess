@@ -59,6 +59,9 @@ namespace ChessClient.App
         /// </summary>
         public bool OnlineGameRequested { get; private set; }
 
+        /// <summary>True if the Game scene must open as the analysis board. An online match goes first.</summary>
+        public bool AnalysisRequested { get; private set; }
+
         /// <summary>Raised when the username or Elo of the current session is updated.</summary>
         public event Action SessionUpdated;
 
@@ -356,6 +359,14 @@ namespace ChessClient.App
         public void GoToGame()
         {
             OnlineGameRequested = false;
+            AnalysisRequested = false;
+            SceneManager.LoadScene(SceneNames.Game);
+        }
+
+        public void GoToAnalysis()
+        {
+            OnlineGameRequested = false;
+            AnalysisRequested = true;
             SceneManager.LoadScene(SceneNames.Game);
         }
     }

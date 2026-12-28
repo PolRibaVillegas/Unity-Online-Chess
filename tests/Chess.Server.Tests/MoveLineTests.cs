@@ -195,6 +195,32 @@ public class MoveLineTests
     }
 
     [Fact]
+    public void ClearingAnAnalysisBoardRemovesAllItsMoves()
+    {
+        var line = new MoveLine(extendsMain: true);
+        Play(line, "e2e4", "e7e5");
+        line.GoBack();
+        Play(line, "c7c5");
+
+        line.Clear();
+        Assert.Empty(line.MainLine);
+        Assert.Empty(line.SideLine);
+        Assert.Equal(0, line.Ply);
+        Assert.False(line.IsInSideLine);
+        Assert.Equal(Variant.Standard.StartFen, line.Position.ToFen());
+
+        Play(line, "d2d4");
+        Assert.Equal("d4", Moves(line.MainLine));
+    }
+
+    [Fact]
+    public void AFinishedGameCannotBeCleared()
+    {
+        Assert.Throws<InvalidOperationException>(() => _line.Clear());
+        Assert.Equal("e4 e5 Nf3 Nc6", Moves(_line.MainLine));
+    }
+
+    [Fact]
     public void AnIllegalMoveChangesNothing()
     {
         _line.GoToMainLine(1);
