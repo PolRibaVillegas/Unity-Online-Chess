@@ -63,6 +63,45 @@ public class ServerQueryTests
     }
 
     [Fact]
+    public void Refreshing_KeepsTheEarlierResult_UntilTheNewOneComes()
+    {
+        _query.Load();
+        Reply("r1", Leaderboard(null, Entry(1, "Old")));
+
+        _query.Refresh();
+        // One at a time.
+        _query.Refresh();
+        Assert.Equal(2, _sent.Count);
+        Assert.Equal(QueryState.Loaded, _query.State);
+        Assert.Equal("Old", Assert.Single(_query.Result.Entries).Username);
+        Assert.Equal(2, _changes);
+
+        Reply("r2", Leaderboard(null, Entry(1, "New")));
+        Assert.Equal("New", Assert.Single(_query.Result.Entries).Username);
+        Assert.Equal(3, _changes);
+    }
+
+    [Fact]
+    public void Refreshing_WithoutAConnection_Fails()
+    {
+        _query.Load();
+        Reply("r1", Leaderboard(null, Entry(1, "Old")));
+        _query.Refresh();
+        _query.OnConnectionStateChanged(ConnectionState.WaitingToReconnect);
+        Assert.Equal(QueryState.Failed, _query.State);
+
+        _connected = false;
+        _query.Refresh();
+        Assert.Equal(QueryState.Failed, _query.State);
+
+        // It works again afterwards.
+        _connected = true;
+        _query.Refresh();
+        Reply("r3", Leaderboard(null, Entry(1, "New")));
+        Assert.Equal(QueryState.Loaded, _query.State);
+    }
+
+    [Fact]
     public void WithoutAConnection_ItFailsAtOnce()
     {
         _connected = false;

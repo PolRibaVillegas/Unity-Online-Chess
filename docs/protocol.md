@@ -42,6 +42,8 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `game_over` | Server to client | `matchId`, `color` (the color the receiver played: `white` or `black`), `result`, `reason` and `clocks`, all required, see [Game](#game), plus `elo` when the match was rated, see [Rating](#rating), and `missed`: true for a result sent after a login, left out otherwise |
 | `leaderboard_request` | Client to server | none |
 | `leaderboard` | Server to client | `entries` (list, required) and `you`, see [Leaderboard](#leaderboard) |
+| `live_matches_request` | Client to server | none |
+| `live_matches` | Server to client | `matches` (list, required), see [Live matches](#live-matches) |
 | `my_games_request` | Client to server | none |
 | `my_games` | Server to client | `games` (list, required), see [My games](#my-games) |
 | `saved_match_request` | Client to server | `matchId` (string, required) |
@@ -206,6 +208,20 @@ The server does not start if the position is invalid or already finished. Withou
 - If the server cannot read the database, the reply is an `error` with `unavailable`. The connection stays open.
 - The server does not send changes. The client asks each time the main menu opens or the connection returns there.
 
+## Live matches
+
+`live_matches_request` needs an authenticated connection, and is answered with `live_matches`, which copies the `id`:
+
+```json
+{ "matches": [ { "matchId": "...", "whiteName": "Anna", "whiteElo": 1250, "blackName": "Bob", "blackElo": 1190, "moveNumber": 14 } ] }
+```
+
+- `matches` has the 5 matches in progress with the highest average Elo, best first. Of those with the same average, the newest goes first. It can be empty.
+- A match is in the list until it ends, also while a player is disconnected.
+- The Elo is from the start of the match. `moveNumber` is the move being played: 1 until Black has moved, then 2.
+- Only usernames and Elo are sent, never emails.
+- The server does not send changes. The client asks every 5 seconds while the main menu is open. The server makes the list at most once per second and gives everybody the same one, so it can be up to a second old, or a little more while a match is being saved.
+
 ## My games
 
 Both requests need an authenticated connection, and the replies copy the `id`. `my_games_request` is answered with `my_games`:
@@ -361,4 +377,4 @@ The client sends `ProtocolInfo.Version` (now 6) in the `auth` payload, and the s
 - The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
 - Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
 
-Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard, My games and `msLeft` in the moves of `match_state`.
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard, the live matches, My games and `msLeft` in the moves of `match_state`.

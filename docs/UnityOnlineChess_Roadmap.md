@@ -380,7 +380,7 @@ Step 4 changes the code that runs live matches, so it gets a separate review bef
 - **Times:** each match is saved with the time left after every move and at the end, and the replay shows them. Matches saved before have none, and their replay shows no clocks: made-up times could not be told from real ones.
 - **My games:** a board in the main menu, next to the analysis board, with the final position of your last game, or the start position if there is none. It opens the list of your last 50 matches. The replay starts at the first position.
 - **Your last game is kept on the PC,** to show and replay it offline. The server's data replaces it after connecting, and logging out deletes it.
-- **Live matches** go above the two boards.
+- **Live matches** go above the two boards. Each row has the players, their Elo and the move number, but no clocks: the list is refreshed every 5 seconds, so they would always be wrong. Without a connection the rows are hidden, because the matches may be over.
 
 **Rules**
 - Emails are never sent to other players: only usernames and Elo.

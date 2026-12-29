@@ -45,6 +45,7 @@ public static class ServerApp
             builder.Configuration[MatchSettings.InitialSecondsKey]));
         builder.Services.AddSingleton<MatchRecorder>();
         builder.Services.AddSingleton<Matchmaker>();
+        builder.Services.AddSingleton<LiveMatchList>();
         builder.Services.AddSingleton<Leaderboard>();
         builder.Services.AddSingleton<MatchHistory>();
         builder.Services.AddSingleton<SocketAuthenticator>();

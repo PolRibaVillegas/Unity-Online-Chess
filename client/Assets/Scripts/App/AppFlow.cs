@@ -69,6 +69,9 @@ namespace ChessClient.App
         /// <summary>The leaderboard, as last loaded. It stays across scene changes.</summary>
         public ServerQuery<LeaderboardPayload> Leaderboard { get; private set; }
 
+        /// <summary>The best matches being played, as last loaded.</summary>
+        public ServerQuery<LiveMatchesPayload> LiveMatches { get; private set; }
+
         /// <summary>The list of the player's finished matches, as last loaded.</summary>
         public ServerQuery<MyGamesPayload> MyGames { get; private set; }
 
@@ -172,6 +175,11 @@ namespace ChessClient.App
                 problem => Debug.LogWarning("[Leaderboard] " + problem),
                 MessageTypes.LeaderboardRequest, MessageTypes.Leaderboard);
 
+            Instance.LiveMatches = new ServerQuery<LiveMatchesPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Live matches] " + problem),
+                MessageTypes.LiveMatchesRequest, MessageTypes.LiveMatches);
+
             Instance.MyGames = new ServerQuery<MyGamesPayload>(
                 Instance.Network.Messages, Instance.Network.Send,
                 problem => Debug.LogWarning("[My games] " + problem),
@@ -192,6 +200,7 @@ namespace ChessClient.App
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Online.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Leaderboard.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.LiveMatches.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.MyGames.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.SavedMatch.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.LastGame.OnConnectionStateChanged;
@@ -402,6 +411,7 @@ namespace ChessClient.App
             Matchmaking?.Dispose();
             Online?.Dispose();
             Leaderboard?.Dispose();
+            LiveMatches?.Dispose();
             MyGames?.Dispose();
             SavedMatch?.Dispose();
             LastGame?.Dispose();

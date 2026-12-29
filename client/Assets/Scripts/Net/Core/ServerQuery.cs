@@ -66,6 +66,18 @@ namespace ChessClient.Net
             Set(_id == null ? QueryState.Failed : QueryState.Loading, null);
         }
 
+        /// <summary>
+        /// Asks again, but keeps the earlier answer until the new one comes. For something that changes
+        /// all the time. Does nothing while a request is waiting for its reply.
+        /// </summary>
+        public void Refresh()
+        {
+            if (_id != null) return;
+
+            _id = _send(_requestType, null);
+            if (_id == null) Set(QueryState.Failed, null);
+        }
+
         /// <summary>Tells it how the connection changed: a lost connection loses the reply.</summary>
         public void OnConnectionStateChanged(ConnectionState state)
         {

@@ -14,16 +14,18 @@ public sealed class MessageDispatcher
     private readonly Matchmaker _matchmaker;
     private readonly Leaderboard _leaderboard;
     private readonly MatchHistory _history;
+    private readonly LiveMatchList _liveMatches;
     private readonly ILogger<MessageDispatcher> _logger;
 
     public MessageDispatcher(
         SocketAuthenticator authenticator, Matchmaker matchmaker, Leaderboard leaderboard, MatchHistory history,
-        ILogger<MessageDispatcher> logger)
+        LiveMatchList liveMatches, ILogger<MessageDispatcher> logger)
     {
         _authenticator = authenticator;
         _matchmaker = matchmaker;
         _leaderboard = leaderboard;
         _history = history;
+        _liveMatches = liveMatches;
         _logger = logger;
     }
 
@@ -141,6 +143,10 @@ public sealed class MessageDispatcher
                 await SendReadAsync(connection, envelope.Id, MessageTypes.Leaderboard,
                     async () => await _leaderboard.ReadAsync(connection.User.UserId, cancellationToken),
                     cancellationToken);
+                break;
+
+            case MessageTypes.LiveMatchesRequest:
+                connection.Send(ProtocolCodec.Encode(MessageTypes.LiveMatches, envelope.Id, _liveMatches.Read()));
                 break;
 
             case MessageTypes.MyGamesRequest:

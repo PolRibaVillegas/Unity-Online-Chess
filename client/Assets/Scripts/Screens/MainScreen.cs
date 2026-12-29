@@ -12,13 +12,13 @@ namespace ChessClient.Screens
 {
     /// <summary>
     /// The main menu: who is logged in, the search for an online match, the local game, the analysis
-    /// board, the finished matches, the leaderboard, the settings and logout. Without a login, only what does not need the server works.
+    /// board, the finished matches, the live matches, the leaderboard, the settings and logout. Without a login, only what does not need the server works.
     /// The search itself is in <see cref="MatchmakingClient"/>, which stays across scenes.
     /// </summary>
     public sealed class MainScreen : MonoBehaviour
     {
-        // The texts at the top stay between the leaderboard and the right side.
-        private const float TextWidth = 720f;
+        // The texts at the top stay between the leaderboard and the live matches, also on a 16:10 screen.
+        private const float TextWidth = 610f;
 
         private MatchmakingClient _matchmaking;
         private LastGame _lastGame;
@@ -73,6 +73,7 @@ namespace ChessClient.Screens
             UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -300f), AppFlow.Quit);
             CreateBoards(canvas);
             LeaderboardPanel.Create(canvas);
+            LiveMatchesPanel.Create(canvas);
             if (_hasLogin) ConnectionPanel.Create(canvas);
             UiFactory.CreateVersionLabel(canvas);
 

@@ -96,6 +96,9 @@ public sealed class Match
 
     public int InitialSeconds { get; }
 
+    /// <summary>The number of the move being played, as players count: one for both colors.</summary>
+    public int MoveNumber => _game.FullmoveNumber;
+
     private bool IsOver => _flagged != null || _ending != null || _game.IsOver;
 
     /// <summary>

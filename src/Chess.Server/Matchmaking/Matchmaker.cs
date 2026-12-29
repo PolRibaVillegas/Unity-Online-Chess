@@ -138,6 +138,34 @@ public sealed class Matchmaker
     }
 
     /// <summary>
+    /// The matches in progress with the highest average Elo, best first, including those with a player
+    /// offline. Of those with the same average, the newest goes first.
+    /// </summary>
+    public LiveMatchPayload[] BestMatches(int count)
+    {
+        using (_lock.Enter())
+        {
+            return _rooms
+                // Each match is there once per player.
+                .Where(entry => entry.Key == entry.Value.White.UserId)
+                .Select(entry => entry.Value)
+                .OrderByDescending(room => room.White.Elo + room.Black.Elo)
+                .ThenByDescending(room => room.Match.StartedAt)
+                .Take(count)
+                .Select(room => new LiveMatchPayload
+                {
+                    MatchId = room.Match.Id,
+                    WhiteName = room.White.Username,
+                    WhiteElo = room.White.Elo,
+                    BlackName = room.Black.Username,
+                    BlackElo = room.Black.Elo,
+                    MoveNumber = room.Match.MoveNumber
+                })
+                .ToArray();
+        }
+    }
+
+    /// <summary>
     /// Queues the player and answers with "queue_status". If that makes two players, the match is
     /// created and both get "match_found" and then "match_state", after the status. A player whose last match
     /// started a moment ago waits in the queue until they may play again. Does nothing for a player in a match.
