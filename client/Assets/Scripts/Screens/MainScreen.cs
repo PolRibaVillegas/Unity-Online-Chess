@@ -16,9 +16,8 @@ namespace ChessClient.Screens
     /// </summary>
     public sealed class MainScreen : MonoBehaviour
     {
-        // What is at both sides starts under the texts at the top, which can be long.
-        private const float SideMargin = 60f;
-        private const float SidesTop = 70f;
+        // The texts at the top stay between the leaderboard and the right side.
+        private const float TextWidth = 720f;
 
         private MatchmakingClient _matchmaking;
         private TextMeshProUGUI _who;
@@ -42,9 +41,13 @@ namespace ChessClient.Screens
             HiveBackground.Create(canvas);
             var center = new Vector2(0.5f, 0.5f);
 
-            _who = UiFactory.CreateLabel(canvas, "", 48f, center, new Vector2(0f, 260f), new Vector2(900f, 100f));
-            _status = UiFactory.CreateLabel(canvas, "", 36f, center, new Vector2(0f, 170f), new Vector2(1500f, 70f));
-            _notice = UiFactory.CreateLabel(canvas, "", 30f, center, new Vector2(0f, 110f), new Vector2(1700f, 50f));
+            _who = UiFactory.CreateLabel(canvas, "", 48f, center, new Vector2(0f, 260f), new Vector2(TextWidth, 100f));
+            _status = UiFactory.CreateLabel(canvas, "", 36f, center, new Vector2(0f, 170f), new Vector2(TextWidth, 70f));
+            _notice = UiFactory.CreateLabel(canvas, "", 30f, center, new Vector2(0f, 100f), new Vector2(TextWidth, 80f));
+            _who.textWrappingMode = TextWrappingModes.NoWrap;
+            UiFactory.ShrinkToFit(_who, 30f);
+            UiFactory.ShrinkToFit(_status, 22f);
+            UiFactory.ShrinkToFit(_notice, 20f);
 
             // Why the last match ended, if the player has just come back from it.
             _notice.text = AppFlow.Instance.TakeMatchNotice() ?? "";
@@ -65,7 +68,7 @@ namespace ChessClient.Screens
                 UiFactory.CreateButton(canvas, "Log in", center, new Vector2(0f, -220f), AppFlow.Instance.GoToLogin);
             UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -300f), AppFlow.Quit);
             CreateAnalysisBoard(canvas);
-            LeaderboardPanel.Create(canvas, SideMargin, SidesTop);
+            LeaderboardPanel.Create(canvas);
             if (_hasLogin) ConnectionPanel.Create(canvas);
             UiFactory.CreateVersionLabel(canvas);
 
@@ -84,6 +87,8 @@ namespace ChessClient.Screens
         private void CreateAnalysisBoard(RectTransform canvas)
         {
             const float squareSize = 57f;
+            const float margin = 60f;
+            const float top = 70f;
             var topRight = new Vector2(1f, 1f);
             var middleRight = new Vector2(1f, 0.5f);
 
@@ -92,12 +97,12 @@ namespace ChessClient.Screens
                 AppFlow.Instance.GoToAnalysis);
             var board = (RectTransform)_analysisButton.transform;
             board.pivot = topRight;
-            board.anchoredPosition = new Vector2(-SideMargin, SidesTop);
+            board.anchoredPosition = new Vector2(-margin, top);
 
             TextMeshProUGUI caption = UiFactory.CreateLabel(
                 canvas, "Analysis board", 36f, middleRight, Vector2.zero, new Vector2(board.sizeDelta.x, 50f));
             caption.rectTransform.pivot = topRight;
-            caption.rectTransform.anchoredPosition = new Vector2(-SideMargin, SidesTop - board.sizeDelta.y - 5f);
+            caption.rectTransform.anchoredPosition = new Vector2(-margin, top - board.sizeDelta.y - 5f);
         }
 
         private void OnDestroy()

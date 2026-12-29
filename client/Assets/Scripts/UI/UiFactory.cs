@@ -140,6 +140,28 @@ namespace ChessClient.UI
             return frame;
         }
 
+        /// <summary>A hexagon of any length, with a point at each side, such as a row of a list. It takes no clicks.</summary>
+        public static Image CreateLongHexagon(
+            RectTransform parent, string name, Vector2 anchor, Vector2 position, Vector2 size)
+        {
+            Image hexagon = CreatePanel(parent, name, anchor, position, size);
+            hexagon.sprite = PlaceholderSprites.LongHexagon;
+            hexagon.type = Image.Type.Sliced;
+            // The image is as high as the hexagon, so its points keep their angles.
+            float pixelsPerUnit = hexagon.sprite.rect.height / size.y;
+            hexagon.pixelsPerUnitMultiplier = pixelsPerUnit * 100f / hexagon.sprite.pixelsPerUnit;
+            hexagon.raycastTarget = false;
+            return hexagon;
+        }
+
+        /// <summary>Makes the text smaller, down to this size, when it does not fit in its label.</summary>
+        public static void ShrinkToFit(TextMeshProUGUI label, float smallest)
+        {
+            label.fontSizeMax = label.fontSize;
+            label.fontSizeMin = smallest;
+            label.enableAutoSizing = true;
+        }
+
         // They multiply the color of the button: darker under the mouse, and more when it is pressed.
         private static ColorBlock ButtonColors
         {

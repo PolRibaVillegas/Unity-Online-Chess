@@ -26,7 +26,7 @@ namespace ChessClient.Screens
             var bottom = new Vector2(0.5f, 0f);
 
             // Between the leaderboard and the analysis board. A long text takes two lines.
-            _status = UiFactory.CreateLabel(canvas, "", 32f, bottom, new Vector2(0f, 120f), new Vector2(840f, 60f));
+            _status = UiFactory.CreateLabel(canvas, "", 32f, bottom, new Vector2(0f, 120f), new Vector2(720f, 60f));
             _reconnectButton = UiFactory.CreateButton(
                 canvas, "Reconnect", bottom, new Vector2(0f, 40f), _network.Reconnect);
 

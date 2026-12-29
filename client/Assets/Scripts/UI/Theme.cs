@@ -14,6 +14,10 @@ namespace ChessClient.UI
         /// <summary>Boxes and other surfaces on the background.</summary>
         public static readonly Color Panel = new Color32(0x4A, 0x2E, 0x18, 0xFF);
 
+        /// <summary>A row of a list. The background can be seen through both.</summary>
+        public static readonly Color Row = new Color32(0xFB, 0xE6, 0xB4, 0x24);
+        public static readonly Color OwnRow = new Color32(0xFF, 0xC5, 0x52, 0x60);
+
         public static readonly Color Text = new Color32(0xFB, 0xE6, 0xB4, 0xFF);
 
         /// <summary>Text on it uses <see cref="Background"/>.</summary>
