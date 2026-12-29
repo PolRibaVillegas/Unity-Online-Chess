@@ -9,7 +9,7 @@ namespace ChessClient.Screens
 {
     /// <summary>
     /// First scene of a build. Without a saved login it goes straight to the login screen.
-    /// With one, it waits here until the server accepts it. <see cref="AppFlow"/> then changes
+    /// With one, it waits here until the server accepts it or the player goes on offline. <see cref="AppFlow"/> then changes
     /// the scene, also when the server refuses it.
     /// </summary>
     public sealed class BootScreen : MonoBehaviour
@@ -36,6 +36,7 @@ namespace ChessClient.Screens
                 canvas, "Retry now", center, new Vector2(-180f, -50f), app.Network.Reconnect);
             _retry.interactable = false;
             UiFactory.CreateButton(canvas, "Use another account", center, new Vector2(180f, -50f), app.LogOut);
+            UiFactory.CreateButton(canvas, "Play offline", center, new Vector2(0f, -150f), app.PlayOffline);
             UiFactory.CreateExitButton(canvas);
 
             _network = app.Network;

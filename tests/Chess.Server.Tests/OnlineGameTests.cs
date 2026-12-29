@@ -313,6 +313,26 @@ public class OnlineGameTests
     }
 
     [Fact]
+    public void AfterTheGame_ItsMovesCanBeReplayed()
+    {
+        var h = new Harness(sendState: false);
+        Assert.Null(h.Game.CreateReplay());
+
+        h.State(new[] { "e2e4", "e7e5" });
+        // Not confirmed, so it is not part of the game.
+        Assert.True(h.Game.TryMove(At("g1"), At("f3")));
+        h.Over(GameResults.Black, GameOverReasons.Timeout);
+
+        MoveLine replay = h.Game.CreateReplay();
+        Assert.Equal(new[] { "e4", "e5" }, replay.MainLine.Select(move => move.San));
+        Assert.Equal(h.Game.Position.ToFen(), replay.Position.ToFen());
+
+        replay.GoToStart();
+        Assert.Equal(Start, replay.Position.ToFen());
+        Assert.Equal(2, h.Game.Position.History.Count);
+    }
+
+    [Fact]
     public void Resigning_IsSentOnceAndWaitsForGameOver()
     {
         var h = new Harness(isWhite: false);

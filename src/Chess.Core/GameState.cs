@@ -111,7 +111,7 @@ namespace Chess.Core
             if (Status == GameStatus.Checkmate) san += "#";
             else if (IsCheck) san += "+";
 
-            record = new MoveRecord(candidate.Move, piece, undo.Captured, san, ToFen());
+            record = new MoveRecord(candidate.Move, piece, undo.Captured, candidate.CapturedSquare, san, ToFen());
             _history.Add(record);
             return true;
         }

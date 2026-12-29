@@ -1,5 +1,6 @@
 using System;
 using Chess.Core;
+using Chess.Protocol.Messages;
 using ChessClient.App;
 using ChessClient.Game;
 using ChessClient.Net;
@@ -14,7 +15,9 @@ namespace ChessClient.Screens
     /// <summary>
     /// Sets up the Game scene. Opened from the menu, it is a local game: board, controller, HUD and
     /// a local clock. Opened for an online match, it shows what OnlineGame holds, as the server
-    /// decides it, the draw offers and the dialogs for resigning and for the end of the game.
+    /// decides it, the draw offers and the dialogs for resigning and for the end of the game. After
+    /// the match, "View board" starts the replay of its moves, where other moves can be tried. Opened
+    /// as the analysis board, both sides are moved freely, without clocks.
     /// It also keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
@@ -43,6 +46,8 @@ namespace ChessClient.Screens
         private string _blackName = "Black";
         private LocalClock _clock;
         private int _firstMoveNumber;
+        private readonly LowTimeAlarm _whiteLowTime = new LowTimeAlarm();
+        private readonly LowTimeAlarm _blackLowTime = new LowTimeAlarm();
 
         // Only in an online match.
         private OnlineGame _online;
@@ -65,6 +70,11 @@ namespace ChessClient.Screens
         private Func<bool> _confirmAllowed;
         private RectTransform _endPanel;
         private bool _endShown;
+
+        // On the analysis board, and after "View board": the position that is shown comes from here.
+        private MoveLine _line;
+        private MoveExplorer _explorer;
+        private Button _clearButton;
 
         private void Start()
         {
@@ -96,14 +106,15 @@ namespace ChessClient.Screens
             _canvas = UiFactory.CreateCanvas("Canvas");
             _topBar = new PlayerBar(_canvas, _game.Board.Width);
             _bottomBar = new PlayerBar(_canvas, _game.Board.Width);
-            if (match == null) StartLocalGame();
-            else StartOnlineMatch(app, match);
+            if (match != null) StartOnlineMatch(app, match);
+            else if (app.AnalysisRequested) StartAnalysis();
+            else StartLocalGame();
         }
 
         private void StartLocalGame()
         {
             var topLeft = new Vector2(0f, 1f);
-            UiFactory.CreateButton(_canvas, "Flip board", topLeft, new Vector2(30f, -30f), FlipBoard);
+            UiFactory.CreateButton(_canvas, "Flip board", topLeft, new Vector2(30f, -30f), () => FlipBoard(_game));
             UiFactory.CreateButton(_canvas, "Back to menu", topLeft, new Vector2(30f, -120f), AppFlow.Instance.GoToMain);
 
             _hud = new GameHud(_canvas);
@@ -116,6 +127,35 @@ namespace ChessClient.Screens
             _controller.MoveApplied += OnPositionChanged;
             OnPositionChanged();
         }
+
+        private void StartAnalysis()
+        {
+            _line = new MoveLine(_game.Variant, _game.ToFen(), extendsMain: true);
+            _hud = new GameHud(_canvas, withClocks: false);
+            _controller = new GameController(
+                () => _line.Position, () => true, move => _line.TryMove(move), _boardView,
+                new PromotionPicker(_canvas));
+
+            MoveExplorer.CreateButton(_canvas, "Back to menu", -30f, AppFlow.Instance.GoToMain);
+            MoveExplorer.CreateButton(_canvas, "Flip board", -120f, () => FlipBoard(_line.Position));
+            _clearButton = MoveExplorer.CreateButton(_canvas, "Clear board", -210f, OpenClearDialog);
+            _explorer = new MoveExplorer(_canvas, _line, _controller, _hud, "Back to main line", -300f, () =>
+            {
+                _hud.ShowStatus(_line.Position, _line.IsInSideLine ? "Side line" : null);
+                ShowPlayers(_line.Position);
+                _clearButton.interactable = HasMoves();
+            });
+        }
+
+        // A side line needs a move of the main line to replace, so there is none without a main line.
+        private bool HasMoves() => _line.MainLine.Count > 0;
+
+        private void OpenClearDialog() =>
+            OpenConfirmDialog("Remove all the moves?", "Clear board", OnlineGameTexts.Cancel, HasMoves, () =>
+            {
+                _line.Clear();
+                _explorer.Show();
+            });
 
         private void StartOnlineMatch(AppFlow app, MatchInfo match)
         {
@@ -144,8 +184,11 @@ namespace ChessClient.Screens
             _opponentAwayBox = CreateOpponentAwayBox();
             _picker = new PromotionPicker(_canvas);
             _controller = new GameController(
-                () => _online.Position, () => _online.CanMove,
-                move => _online.TryMove(move.From, move.To, move.Promotion), _boardView, _picker);
+                () => ShownPosition, () => _line != null || _online.CanMove,
+                move => _line != null
+                    ? _line.TryMove(move)
+                    : _online.TryMove(move.From, move.To, move.Promotion),
+                _boardView, _picker);
 
             _online.Changed += RefreshOnline;
             RefreshOnline();
@@ -165,9 +208,10 @@ namespace ChessClient.Screens
             bool over = _online.Phase == OnlineGamePhase.Over;
 
             _controller.Refresh();
-            _hud.ShowText(OnlineGameTexts.Status(_online));
-            if (_online.Position != null) _hud.ShowMoves(_online.Position.History, _online.FirstMoveNumber);
-            ShowPlayers(_online.Position);
+            ShowOnlineStatus();
+            if (_line != null) _hud.ShowReplay(_line);
+            else if (_online.Position != null) _hud.ShowMoves(_online.Position.History, _online.FirstMoveNumber);
+            ShowPlayers(ShownPosition);
             ShowOnlineClocks();
 
             _resignButton.gameObject.SetActive(!over);
@@ -183,7 +227,7 @@ namespace ChessClient.Screens
             else if (!_online.IsReconnecting) CloseReconnectOverlay();
             ShowConnectionDetails();
 
-            // Once: "View board" closes it for good.
+            // Once: "View board" replaces it with the replay.
             if (over && !_endShown) OpenEndPanel();
         }
 
@@ -331,6 +375,10 @@ namespace ChessClient.Screens
         private void OpenEndPanel()
         {
             _endShown = true;
+            // A checkmate already has its own sound.
+            if (_online.Reason != GameOverReasons.Checkmate)
+                _boardView.WhenSettled(() => GameSounds.Play(GameSounds.GameEnd));
+
             _endPanel = UiFactory.CreateOverlay(_canvas, "End of game");
             var center = new Vector2(0.5f, 0.5f);
             UiFactory.CreateLabel(
@@ -345,15 +393,38 @@ namespace ChessClient.Screens
             UiFactory.CreateButton(
                 _endPanel, OnlineGameTexts.BackToMenu, center, new Vector2(0f, -120f), BackToMenu);
             UiFactory.CreateButton(
-                _endPanel, OnlineGameTexts.ViewBoard, center, new Vector2(0f, -210f), CloseEndPanel);
+                _endPanel, OnlineGameTexts.ViewBoard, center, new Vector2(0f, -210f), StartReplay);
         }
 
-        private void CloseEndPanel()
+        // Only in an online match. Null before the server has sent the position.
+        private GameState ShownPosition => _line != null ? _line.Position : _online.Position;
+
+        private void StartReplay()
         {
             if (_endPanel == null) return;
 
             Destroy(_endPanel.gameObject);
             _endPanel = null;
+
+            // The match can end before its position arrives.
+            _line = _online.CreateReplay();
+            if (_line == null) return;
+
+            // Where the draw button was.
+            MoveExplorer.CreateButton(_canvas, "Flip board", -120f, () => FlipBoard(ShownPosition));
+            // The clocks stay as they were at the end of the match.
+            _explorer = new MoveExplorer(_canvas, _line, _controller, _hud, "Back to game", -210f, () =>
+            {
+                ShowOnlineStatus();
+                ShowPlayers(ShownPosition);
+            });
+        }
+
+        // The result belongs to the match, so a side line shows its own status.
+        private void ShowOnlineStatus()
+        {
+            if (_line != null && _line.IsInSideLine) _hud.ShowStatus(_line.Position, "Side line");
+            else _hud.ShowText(OnlineGameTexts.Status(_online));
         }
 
         private void BackToMenu()
@@ -372,17 +443,32 @@ namespace ChessClient.Screens
                 {
                     ShowOnlineClocks();
                     ShowConnectionDetails();
+                    _explorer?.ReadKeys();
                 }
+
+                if (_online.Phase == OnlineGamePhase.Playing)
+                    CheckLowTime(_online.MyColor, _online.SecondsLeft(_online.MyColor));
 
                 return;
             }
 
+            // The keys are not for the board while a question is on screen.
+            if (_confirmDialog == null) _explorer?.ReadKeys();
+
             if (_clock == null) return;
 
             UpdateClock();
+            CheckLowTime(PlayerColor.White, _clock.Remaining(PlayerColor.White));
+            CheckLowTime(PlayerColor.Black, _clock.Remaining(PlayerColor.Black));
             _hud.ShowClocks(
                 _clock.Remaining(PlayerColor.White), _clock.Remaining(PlayerColor.Black),
                 _clock.Running, _boardView.Orientation);
+        }
+
+        private void CheckLowTime(PlayerColor color, double secondsLeft)
+        {
+            LowTimeAlarm alarm = color == PlayerColor.White ? _whiteLowTime : _blackLowTime;
+            if (alarm.Rings(secondsLeft)) GameSounds.Play(GameSounds.LowTime);
         }
 
         private void OnPositionChanged()
@@ -394,10 +480,10 @@ namespace ChessClient.Screens
             ShowPlayers(_game);
         }
 
-        private void FlipBoard()
+        private void FlipBoard(GameState position)
         {
             _boardView.Flip();
-            ShowPlayers(_game);
+            ShowPlayers(position);
         }
 
         // Each bar is on the same side as its player's pieces. The position is null until the

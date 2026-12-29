@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Chess.Core;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
@@ -301,6 +302,15 @@ namespace ChessClient.Net
         public bool AcceptDraw() => CanAnswerDraw && SendAction(MessageTypes.DrawAccept, ref _drawId);
 
         public bool DeclineDraw() => CanAnswerDraw && SendAction(MessageTypes.DrawDecline, ref _drawId);
+
+        /// <summary>
+        /// The moves of the game in <see cref="Position"/>, to step through them when it is over.
+        /// Null if there is no position.
+        /// </summary>
+        public MoveLine CreateReplay() =>
+            Position == null
+                ? null
+                : new MoveLine(Position.Variant, _startFen, Position.History.Select(record => record.Move));
 
         /// <summary>Stops listening to the router.</summary>
         public void Dispose()

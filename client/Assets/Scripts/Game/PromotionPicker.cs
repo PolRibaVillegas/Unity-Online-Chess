@@ -82,7 +82,7 @@ namespace ChessClient.Game
             {
                 Close();
                 onChosen(choice);
-            });
+            }, pressSound: false);
 
             var center = new Vector2(0.5f, 0.5f);
             Sprite sprite = PieceSprites.Find(choice, color);
@@ -114,8 +114,10 @@ namespace ChessClient.Game
         }
 
         private RectTransform CreateCell(
-            string name, Vector2 position, Color color, UnityEngine.Events.UnityAction onClick) =>
+            string name, Vector2 position, Color color, UnityEngine.Events.UnityAction onClick,
+            bool pressSound = true) =>
             (RectTransform)UiFactory.CreateHexagonButton(
-                _overlay, name, new Vector2(0.5f, 0.5f), position, CellHeight, color, onClick).transform;
+                _overlay, name, new Vector2(0.5f, 0.5f), position, CellHeight, color, onClick,
+                pressSound).transform;
     }
 }

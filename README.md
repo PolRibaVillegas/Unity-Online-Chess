@@ -25,6 +25,8 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 8 | Elo and persistence | Done |
 | 9 | Hardening and testing | Done |
 | 10 | Deployment and distribution | Done |
+| 11 | Board and analysis: drag and drop, replay, analysis board, sounds | Done |
+| 12 | Community: leaderboard, saved games, watching live matches | Planned |
 
 ## Tech stack
 
@@ -141,7 +143,7 @@ The hidden headers of each email ("Show original" in Gmail) show the name of the
 
 To start from a specific position while testing, set **Start Fen** on the `GameScreen` object in the `Game` scene. Clear it before committing the scene.
 
-The game starts on the login screen, so the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with a button to reconnect. The local game is reached from the Main screen. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
+The game starts on the login screen. **Play offline** opens the main menu without the server, for a local game and the analysis board. To play online, the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with a button to reconnect. The local game and the analysis board are reached from the Main screen, also without a connection. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
 
 The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\Themed\Unity Online Chess\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
 
@@ -212,6 +214,25 @@ The version shown in the corner of the login and main screens is **Edit > Projec
 - **Font:** Oxanium, by the Oxanium Project Authors, under the SIL Open Font License. It is in `client/Assets/Resources/Fonts/` with its license, which also goes in the zip for the players. `GameFont` chooses it for every text.
 - **Buttons:** long hexagons, all made by `UiFactory.CreateButton`.
 - **Hive:** drawn by code (`HiveBackground`): behind the menus, and darker behind the board. The promotion cells (`PromotionPicker`) are too.
+
+### Sounds
+
+All sounds are in `client/Assets/Resources/Sounds/`, as `.wav`, `.ogg` or `.mp3`, and are found by the name of the file. To change one, delete the old file and add the new one with the same name. A sound without a file is silent.
+
+[docs/sounds.md](docs/sounds.md) says where they come from. This repository is public, so only add files that can be shared on their own.
+
+| Folder | Sounds |
+|---|---|
+| `Pieces/Default/` | the moves of every piece, see below |
+| `Pieces/<id>/` | optional: the sounds of one piece, with its `PieceType` id (`knight`) |
+| `Game/` | `match-found`, `game-end`, `low-time` |
+| `Menu/` | `button-press`, `button-hover`, `search-start` |
+
+- **Moves:** the name is an action (`move`, `capture`, `castle`, `long-castle` or `en-passant`), then `-promotion` and then `-check` or `-checkmate`, if they apply: `capture-promotion-check`.
+- **Missing combinations** are built from their parts, played together: `capture` and `check`. So `move`, `capture`, `check` and `checkmate` are enough for every move. `long-castle` falls back to `castle`, `castle` to `move`, and `en-passant` to `capture`.
+- **A piece with its own sound** for one of the parts uses it instead of a default sound for the whole combination.
+- **Several versions:** with `move-1`, `move-2` and so on, one is chosen at random each time.
+- **Code:** `MoveSounds` chooses the sounds and `GameSounds` plays them. The volumes are in **Settings**, in the main menu.
 
 ### Tests
 

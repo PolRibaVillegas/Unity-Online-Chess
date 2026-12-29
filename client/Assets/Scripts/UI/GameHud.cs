@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
 using Chess.Core;
+using ChessClient.Net;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,35 +17,39 @@ namespace ChessClient.UI
         private const float PanelWidth = 360f;
         private const float EdgeGap = 30f;
         private const float ClockHeight = 100f;
+        private const float Gap = 20f;
+
+        // Left free above and below the move list, for the clocks if there are any.
+        private readonly float _verticalSpace;
 
         private readonly TextMeshProUGUI _status;
-        private readonly TextMeshProUGUI _moveList;
-        private readonly ScrollRect _moveScroll;
+        private readonly MoveListView _moveList;
         private readonly ClockPanel _topClock;
         private readonly ClockPanel _bottomClock;
 
-        public GameHud(RectTransform canvas)
+        /// <param name="withClocks">Without them, the move list takes their place. Do not call ShowClocks then.</param>
+        public GameHud(RectTransform canvas, bool withClocks = true)
         {
             var left = new Vector2(0f, 0.5f);
             _status = UiFactory.CreateLabel(
                 canvas, "", 40f, left, new Vector2(EdgeGap, 0f), new Vector2(PanelWidth, 300f));
 
-            _topClock = new ClockPanel(canvas, new Vector2(1f, 1f), new Vector2(-EdgeGap, -EdgeGap));
-            _bottomClock = new ClockPanel(canvas, new Vector2(1f, 0f), new Vector2(-EdgeGap, EdgeGap));
+            _verticalSpace = withClocks ? EdgeGap + ClockHeight + Gap : EdgeGap;
+            if (withClocks)
+            {
+                _topClock = new ClockPanel(canvas, new Vector2(1f, 1f), new Vector2(-EdgeGap, -EdgeGap));
+                _bottomClock = new ClockPanel(canvas, new Vector2(1f, 0f), new Vector2(-EdgeGap, EdgeGap));
+            }
 
-            // The list fills the height between the two clocks.
-            float clockSpace = EdgeGap + ClockHeight + 20f;
-            _moveScroll = UiFactory.CreateScrollingText(canvas, "Move list", out _moveList);
-            var rect = (RectTransform)_moveScroll.transform;
-            rect.anchorMin = new Vector2(1f, 0f);
-            rect.anchorMax = new Vector2(1f, 1f);
-            rect.offsetMin = new Vector2(-EdgeGap - PanelWidth, clockSpace);
-            rect.offsetMax = new Vector2(-EdgeGap, -clockSpace);
+            _moveList = MoveListView.Create(canvas);
+            PlaceMoveList(_verticalSpace);
         }
 
-        public void ShowStatus(GameState game)
+        /// <param name="title">A line above the status, or null.</param>
+        public void ShowStatus(GameState game, string title = null)
         {
-            _status.text = DescribeStatus(game);
+            string status = DescribeStatus(game);
+            _status.text = title == null ? status : title + "\n" + status;
         }
 
         /// <summary>Replaces the status with a plain text.</summary>
@@ -55,34 +59,28 @@ namespace ChessClient.UI
         }
 
         /// <summary>
-        /// Writes the history in numbered pairs. The first number and color come from the
-        /// starting position, which may be a FEN with black to move.
+        /// Shows the moves of a game in progress. The first number comes from the starting position,
+        /// which may be a FEN.
         /// </summary>
-        public void ShowMoves(IReadOnlyList<MoveRecord> history, int firstMoveNumber)
+        public void ShowMoves(IReadOnlyList<MoveRecord> history, int firstMoveNumber) =>
+            _moveList.ShowNewest(MoveListText.Write(history, firstMoveNumber));
+
+        /// <summary>Shows all the moves of a list, with the one of the position marked.</summary>
+        public void ShowReplay(MoveLine line) =>
+            _moveList.ShowCurrent(MoveListText.Write(line), line.Ply, line.IsInSideLine);
+
+        /// <summary>Adds the buttons to step through a list of moves, and makes its moves clickable.</summary>
+        /// <param name="moved">Called after going to another position.</param>
+        public ReplayControls AddReplayControls(RectTransform canvas, MoveLine line, Action moved)
         {
-            var text = new StringBuilder();
-            int number = firstMoveNumber;
-
-            for (int i = 0; i < history.Count; i++)
+            PlaceMoveList(_verticalSpace + ReplayControls.Height + Gap);
+            _moveList.MoveClicked += (ply, inSideLine) =>
             {
-                MoveRecord record = history[i];
-                if (record.Piece.Color == PlayerColor.White)
-                {
-                    text.Append(number).Append(". ").Append(record.San);
-                }
-                else
-                {
-                    if (i == 0) text.Append(number).Append("...");
-                    text.Append("   ").Append(record.San).Append('\n');
-                    number++;
-                }
-            }
-
-            _moveList.text = text.ToString();
-
-            // Keep the newest move visible.
-            Canvas.ForceUpdateCanvases();
-            _moveScroll.verticalNormalizedPosition = 0f;
+                if (inSideLine) line.GoToSideLine(ply);
+                else line.GoToMainLine(ply);
+                moved();
+            };
+            return new ReplayControls(canvas, line, EdgeGap, _verticalSpace, PanelWidth, moved);
         }
 
         /// <summary>
@@ -99,6 +97,16 @@ namespace ChessClient.UI
             _topClock.Show(
                 top, top == PlayerColor.White ? white : black, running == top,
                 running == top ? runningNote : null);
+        }
+
+        // The list fills the height from this distance to the top clock, or to the top.
+        private void PlaceMoveList(float bottom)
+        {
+            var rect = (RectTransform)_moveList.transform;
+            rect.anchorMin = new Vector2(1f, 0f);
+            rect.anchorMax = new Vector2(1f, 1f);
+            rect.offsetMin = new Vector2(-EdgeGap - PanelWidth, bottom);
+            rect.offsetMax = new Vector2(-EdgeGap, -_verticalSpace);
         }
 
         private static string DescribeStatus(GameState game)

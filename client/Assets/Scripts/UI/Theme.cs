@@ -31,6 +31,9 @@ namespace ChessClient.UI
         public static readonly Color LightSquare = new Color32(0xBE, 0x8A, 0x4E, 0xFF);
         public static readonly Color DarkSquare = new Color32(0x7D, 0x4E, 0x27, 0xFF);
 
+        /// <summary>The color of a square of the board. a1, at file and rank 0, is a dark one.</summary>
+        public static Color SquareColor(int file, int rank) => (file + rank) % 2 == 0 ? DarkSquare : LightSquare;
+
         // Green, because yellow and orange are lost among the squares.
         public static readonly Color LastMove = new Color32(0x7F, 0x9A, 0x2E, 0x96);
         public static readonly Color Selection = new Color32(0x3E, 0x7D, 0x3A, 0xBE);
