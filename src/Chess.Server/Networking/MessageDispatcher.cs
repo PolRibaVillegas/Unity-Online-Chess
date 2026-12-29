@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
 using Chess.Server.Matchmaking;
+using Chess.Server.Rating;
 
 namespace Chess.Server.Networking;
 
@@ -10,13 +11,16 @@ public sealed class MessageDispatcher
 {
     private readonly SocketAuthenticator _authenticator;
     private readonly Matchmaker _matchmaker;
+    private readonly Leaderboard _leaderboard;
     private readonly ILogger<MessageDispatcher> _logger;
 
     public MessageDispatcher(
-        SocketAuthenticator authenticator, Matchmaker matchmaker, ILogger<MessageDispatcher> logger)
+        SocketAuthenticator authenticator, Matchmaker matchmaker, Leaderboard leaderboard,
+        ILogger<MessageDispatcher> logger)
     {
         _authenticator = authenticator;
         _matchmaker = matchmaker;
+        _leaderboard = leaderboard;
         _logger = logger;
     }
 
@@ -130,10 +134,39 @@ public sealed class MessageDispatcher
                 HandleMatchAction(connection, envelope);
                 break;
 
+            case MessageTypes.LeaderboardRequest:
+                await SendReadAsync(connection, envelope.Id, MessageTypes.Leaderboard,
+                    () => _leaderboard.ReadAsync(connection.User.UserId, cancellationToken), cancellationToken);
+                break;
+
             default:
                 SendError(connection, envelope.Id, ErrorCodes.UnknownType, "The server does not handle this type.");
                 break;
         }
+    }
+
+    /// <summary>
+    /// Answers with something read from the database. If that fails, only this request does: the
+    /// connection stays open, because the player may need it for a match.
+    /// </summary>
+    private async Task SendReadAsync<T>(
+        ClientConnection connection, string? id, string replyType, Func<Task<T>> read,
+        CancellationToken cancellationToken) where T : class
+    {
+        T reply;
+        try
+        {
+            reply = await read();
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(exception, "Client {Client}: could not read \"{ReplyType}\".", connection.LogName, replyType);
+            SendError(connection, id, ErrorCodes.Unavailable, "The server could not read this. Try again.");
+            return;
+        }
+
+        connection.Send(ProtocolCodec.Encode(replyType, id, reply));
     }
 
     private void HandleMatchAction(ClientConnection connection, MessageEnvelope envelope)

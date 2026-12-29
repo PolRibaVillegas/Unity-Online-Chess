@@ -157,6 +157,7 @@ public class MalformedInputTests
         ProtocolCodec.Encode(MessageTypes.DrawDecline, "n", new MatchActionPayload { MatchId = matchId }),
         ProtocolCodec.Encode(MessageTypes.QueueJoin, "q"),
         ProtocolCodec.Encode(MessageTypes.QueueLeave, "l"),
+        ProtocolCodec.Encode(MessageTypes.LeaderboardRequest, "b"),
         ProtocolCodec.Encode(MessageTypes.Auth, "a", new AuthPayload { Token = "x", ProtocolVersion = 1 })
     };
 

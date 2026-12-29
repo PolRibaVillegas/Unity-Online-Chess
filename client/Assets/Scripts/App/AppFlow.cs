@@ -66,6 +66,9 @@ namespace ChessClient.App
         /// <summary>The game of the online match. It stays across scene changes.</summary>
         public OnlineGame Online { get; private set; }
 
+        /// <summary>The leaderboard, as last loaded. It stays across scene changes.</summary>
+        public ServerQuery<LeaderboardPayload> Leaderboard { get; private set; }
+
         /// <summary>
         /// True when the Game scene was opened for an online match, false for the local game.
         /// The Game scene reads it when it starts.
@@ -146,10 +149,16 @@ namespace ChessClient.App
                 Instance.Network.Messages, Instance.Network.Send,
                 problem => Debug.LogWarning("[Game] " + problem), () => Time.realtimeSinceStartupAsDouble);
 
+            Instance.Leaderboard = new ServerQuery<LeaderboardPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Leaderboard] " + problem),
+                MessageTypes.LeaderboardRequest, MessageTypes.Leaderboard);
+
             // The connection lives as long as this object, so these are never removed.
             // Matchmaking comes first, so that it has changed before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Online.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.Leaderboard.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
             // The game starts before the scene changes, because "match_state" follows at once.
             Instance.Matchmaking.MatchFound += Instance.Online.Begin;
@@ -349,6 +358,7 @@ namespace ChessClient.App
         {
             Matchmaking?.Dispose();
             Online?.Dispose();
+            Leaderboard?.Dispose();
             Auth?.Dispose();
         }
 

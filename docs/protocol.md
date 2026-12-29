@@ -40,8 +40,10 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion), `fen` and `clocks` |
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
 | `game_over` | Server to client | `matchId`, `color` (the color the receiver played: `white` or `black`), `result`, `reason` and `clocks`, all required, see [Game](#game), plus `elo` when the match was rated, see [Rating](#rating), and `missed`: true for a result sent after a login, left out otherwise |
+| `leaderboard_request` | Client to server | none |
+| `leaderboard` | Server to client | `entries` (list, required) and `you`, see [Leaderboard](#leaderboard) |
 
-Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`.
+Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`, `unavailable`.
 
 ## Matchmaking
 
@@ -185,6 +187,21 @@ dotnet run --project src/Chess.Server -- "--Match:StartFen=k7/8/1K6/8/8/8/8/7R w
 
 The server does not start if the position is invalid or already finished. Without the setting, matches start from the normal position.
 
+## Leaderboard
+
+`leaderboard_request` needs an authenticated connection, and is answered with `leaderboard`, which copies the `id`:
+
+```json
+{ "entries": [ { "place": 1, "username": "Anna", "elo": 1216 } ], "you": { "place": 12, "username": "Zoe", "elo": 1184 } }
+```
+
+- `entries` has the 10 players with the highest Elo, best first. Only players with at least one finished match are in it, so it can be empty.
+- Players with the same Elo share a place and are listed alphabetically: 1, 2, 2, 4. The list stops at 10 also when the last place is shared.
+- `you` is the player who asked, also when they are in `entries`. It is left out if they have not finished a match.
+- Only usernames and Elo are sent, never emails.
+- If the server cannot read the database, the reply is an `error` with `unavailable`. The connection stays open.
+- The server does not send changes. The client asks each time the leaderboard is opened.
+
 ## Connection
 
 The endpoint is `/ws` (`ws://localhost:5260/ws` in development). Each message is one WebSocket **text** message in UTF-8. A message that cannot be understood gets an `error` reply, and the connection stays open.
@@ -305,10 +322,10 @@ Rate limits: one code per email per minute and 5 per hour, 20 code requests per 
 
 ## Version
 
-The client sends `ProtocolInfo.Version` (now 5) in the `auth` payload, and the server accepts only its own version. Any other, older or newer, gets an `error` with `version_mismatch` and `serverVersion`, and the connection is closed with 4005:
+The client sends `ProtocolInfo.Version` (now 6) in the `auth` payload, and the server accepts only its own version. Any other, older or newer, gets an `error` with `version_mismatch` and `serverVersion`, and the connection is closed with 4005:
 
 ```json
-{ "type": "error", "id": "a1", "payload": { "code": "version_mismatch", "message": "The server uses protocol version 5.", "serverVersion": 5 } }
+{ "type": "error", "id": "a1", "payload": { "code": "version_mismatch", "message": "The server uses protocol version 6.", "serverVersion": 6 } }
 ```
 
 - The token is not looked at, so the session stays valid, and the account's open connection and match are not affected.
@@ -316,4 +333,4 @@ The client sends `ProtocolInfo.Version` (now 5) in the `auth` payload, and the s
 - The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
 - Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
 
-Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`.
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard.

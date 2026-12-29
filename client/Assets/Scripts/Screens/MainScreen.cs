@@ -24,6 +24,7 @@ namespace ChessClient.Screens
         private TextMeshProUGUI _mainButtonLabel;
         private Button _localButton;
         private Button _analysisButton;
+        private Button _leaderboardButton;
         private bool _hasLogin;
 
         // Real time, so the timer stays correct if the window loses focus and Unity pauses.
@@ -61,6 +62,9 @@ namespace ChessClient.Screens
                 UiFactory.CreateButton(canvas, "Log in", center, new Vector2(0f, -220f), AppFlow.Instance.GoToLogin);
             UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -300f), AppFlow.Quit);
             CreateAnalysisBoard(canvas);
+            _leaderboardButton = UiFactory.CreateButton(
+                canvas, LeaderboardTexts.Title, new Vector2(0f, 0.5f), new Vector2(60f, 20f),
+                () => LeaderboardPanel.Open(canvas));
             if (_hasLogin) ConnectionPanel.Create(canvas);
             UiFactory.CreateVersionLabel(canvas);
 
@@ -75,7 +79,7 @@ namespace ChessClient.Screens
             Refresh();
         }
 
-        // On the right, under the texts at the top, which can be long. The left side is free.
+        // On the right, under the texts at the top, which can be long. The left side is for the other players.
         private void CreateAnalysisBoard(RectTransform canvas)
         {
             const float squareSize = 57f;
@@ -170,6 +174,7 @@ namespace ChessClient.Screens
             bool free = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy;
             _localButton.interactable = free;
             _analysisButton.interactable = free;
+            _leaderboardButton.interactable = _matchmaking.IsConnected;
 
             ShowStatus();
         }

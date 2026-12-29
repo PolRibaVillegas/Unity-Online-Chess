@@ -35,5 +35,8 @@ namespace Chess.Protocol
 
         /// <summary>"draw_accept" or "draw_decline" without an offer from the opponent.</summary>
         public const string NoDrawOffer = "no_draw_offer";
+
+        /// <summary>The server could not read what was asked for. The connection goes on, and the client may ask again.</summary>
+        public const string Unavailable = "unavailable";
     }
 }
