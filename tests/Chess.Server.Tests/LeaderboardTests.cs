@@ -180,7 +180,7 @@ public class LeaderboardTests
             {
                 var match = new FinishedMatch(
                     Guid.NewGuid().ToString("N"), users[i].Id, users[i + 1].Id, GameResults.Draw,
-                    GameOverReasons.DrawAgreement, null, "", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow);
+                    GameOverReasons.DrawAgreement, null, "", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, null);
                 db.Matches.Add(new MatchRecord(match, 1200, 1200, 1200, 1200));
             }
 

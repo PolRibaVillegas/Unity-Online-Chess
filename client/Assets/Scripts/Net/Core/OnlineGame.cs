@@ -312,6 +312,18 @@ namespace ChessClient.Net
                 ? null
                 : new MoveLine(Position.Variant, _startFen, Position.History.Select(record => record.Move));
 
+        /// <summary>
+        /// The clocks for <see cref="CreateReplay"/>. Null before the game is over, and if the server did not
+        /// say what they showed at some move.
+        /// </summary>
+        public ReplayClocks CreateReplayClocks() =>
+            Phase != OnlineGamePhase.Over || Position == null || _clocks == null
+                || _moves.Any(move => move.MsLeft == null)
+                ? null
+                : new ReplayClocks(
+                    _startSide, Match.InitialSeconds, _moves.Select(move => move.MsLeft.Value),
+                    _clocks.White.MsLeft, _clocks.Black.MsLeft);
+
         /// <summary>Stops listening to the router.</summary>
         public void Dispose()
         {
@@ -424,7 +436,13 @@ namespace ChessClient.Net
                 return;
             }
 
-            _moves.Add(new PlayedMovePayload { From = applied.From, To = applied.To, Promotion = applied.Promotion });
+            _moves.Add(new PlayedMovePayload
+            {
+                From = applied.From,
+                To = applied.To,
+                Promotion = applied.Promotion,
+                MsLeft = (mover == PlayerColor.White ? applied.Clocks.White : applied.Clocks.Black).MsLeft
+            });
             _pendingMove = null;
             _moveId = null;
 

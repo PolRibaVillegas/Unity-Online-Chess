@@ -4,6 +4,8 @@ using Chess.Server.Rating;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Chess.Server.Tests;
@@ -45,6 +47,38 @@ public sealed class MatchRecorderTests : IDisposable
         Assert.Equal(Ended, saved.EndedAt);
         Assert.Equal((1200, 1200, 1216, 1184),
             (saved.WhiteEloBefore, saved.BlackEloBefore, saved.WhiteEloAfter, saved.BlackEloAfter));
+        Assert.Equal(300, saved.InitialSeconds);
+        Assert.Equal("300000 298512 291004", saved.MoveClocks);
+        Assert.Equal((291_004L, 120_000L), (saved.WhiteMsLeft, saved.BlackMsLeft));
+    }
+
+    [Fact]
+    public async Task MatchesSavedBeforeTheTimes_AreKeptWithoutThem()
+    {
+        // The database as the version before left it, with one match in it.
+        Directory.CreateDirectory(Path.GetDirectoryName(_database.FilePath)!);
+        var options = new DbContextOptionsBuilder<ChessDbContext>()
+            .UseSqlite(DatabaseSetup.ConnectionString(_database.FilePath)).Options;
+        await using (var old = new ChessDbContext(options))
+        {
+            await old.GetService<IMigrator>().MigrateAsync("AddOpenMatches");
+            old.AddRange(new User("White", "white@example.com", Started), new User("Black", "black@example.com", Started));
+            await old.SaveChangesAsync();
+            await old.Database.ExecuteSqlRawAsync(
+                "INSERT INTO Matches (Id, WhiteId, BlackId, Result, Reason, Moves, StartedAt, EndedAt, "
+                + "WhiteEloBefore, BlackEloBefore, WhiteEloAfter, BlackEloAfter) "
+                + "VALUES ('old', 1, 2, 'white', 'resignation', 'e2e4', 1, 2, 1200, 1200, 1216, 1184)");
+        }
+
+        await using WebApplication app = await StartServerAsync();
+
+        await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
+        MatchRecord saved = await Context(scope).Matches.SingleAsync();
+        Assert.Equal(("old", "e2e4", 1216), (saved.Id, saved.Moves, saved.WhiteEloAfter));
+        Assert.Null(saved.InitialSeconds);
+        Assert.Null(saved.MoveClocks);
+        Assert.Null(saved.WhiteMsLeft);
+        Assert.Null(saved.BlackMsLeft);
     }
 
     [Fact]
@@ -168,7 +202,8 @@ public sealed class MatchRecorderTests : IDisposable
     }
 
     private static FinishedMatch Finished(string id, int white, int black, string result) =>
-        new(id, white, black, result, GameOverReasons.Checkmate, null, "e2e4 e7e5 d1h5", Started, Ended);
+        new(id, white, black, result, GameOverReasons.Checkmate, null, "e2e4 e7e5 d1h5", Started, Ended,
+            new MatchTimes(300, "300000 298512 291004", 291_004, 120_000));
 
     private async Task<WebApplication> StartServerAsync()
     {

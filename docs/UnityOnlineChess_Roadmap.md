@@ -375,6 +375,13 @@ Server and client. New messages need a new protocol version, so players need a n
 
 Step 4 changes the code that runs live matches, so it gets a separate review before it is committed.
 
+**Decided on the way**
+- **Leaderboard:** on the left of the main menu, always visible. Players with the same Elo share a place. It is loaded when the menu opens and when the connection returns.
+- **Times:** each match is saved with the time left after every move and at the end, and the replay shows them. Matches saved before have none, and their replay shows no clocks: made-up times could not be told from real ones.
+- **My games:** a board in the main menu, next to the analysis board, with the final position of your last game, or the start position if there is none. It opens the list of your last 50 matches. The replay starts at the first position.
+- **Your last game is kept on the PC,** to show and replay it offline. The server's data replaces it after connecting, and logging out deletes it.
+- **Live matches** go above the two boards.
+
 **Rules**
 - Emails are never sent to other players: only usernames and Elo.
 - A viewer can only watch. The server refuses moves, resignations and draw offers from them.

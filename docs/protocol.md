@@ -111,7 +111,7 @@ The server holds the position and decides every move. Squares are lowercase name
 - A `move` without readable `matchId`, `from` and `to`, or with an unreadable `promotion` (such as an object or a list), gets an `error` with `invalid_payload`. A number or boolean where a string belongs is read as text, so it usually ends in `move_rejected`.
 - A `move`, `request_state`, `resign` or draw message for a match the sender is not in, including a finished one, gets an `error` with `no_match`.
 - `request_state` is answered with `match_state`, which copies the `id`.
-- `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history.
+- `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to`, `msLeft` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history. `msLeft` is the main time that the player who moved had left after the move, in whole milliseconds. The client uses it to show the clocks of each move in the replay.
 
 When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. When the time runs out, they get `game_over` alone. The match is removed at once, and both players can join the queue again. A player who is not connected gets the `game_over` after their next login (see [Disconnection](#disconnection)).
 
@@ -333,4 +333,4 @@ The client sends `ProtocolInfo.Version` (now 6) in the `auth` payload, and the s
 - The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
 - Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
 
-Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard.
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard and `msLeft` in the moves of `match_state`.

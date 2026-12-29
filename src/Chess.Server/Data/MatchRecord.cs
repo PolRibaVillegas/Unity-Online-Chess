@@ -26,6 +26,10 @@ public sealed class MatchRecord
         Moves = match.Moves;
         StartedAt = match.StartedAt;
         EndedAt = match.EndedAt;
+        InitialSeconds = match.Times?.InitialSeconds;
+        MoveClocks = match.Times?.MoveClocks;
+        WhiteMsLeft = match.Times?.WhiteMsLeft;
+        BlackMsLeft = match.Times?.BlackMsLeft;
         WhiteEloBefore = whiteEloBefore;
         BlackEloBefore = blackEloBefore;
         WhiteEloAfter = whiteEloAfter;
@@ -55,6 +59,23 @@ public sealed class MatchRecord
 
     public DateTimeOffset EndedAt { get; private set; }
 
+    // The times were not saved before protocol version 6: all four are null for those matches.
+
+    /// <summary>What each player started with.</summary>
+    public int? InitialSeconds { get; private set; }
+
+    /// <summary>
+    /// For each move in <see cref="Moves"/>, what its player had left after it, in milliseconds, separated by
+    /// spaces, such as "300000 298512". Empty if there are no moves.
+    /// </summary>
+    public string? MoveClocks { get; private set; }
+
+    /// <summary>What White had left at the end of the match, in milliseconds.</summary>
+    public long? WhiteMsLeft { get; private set; }
+
+    /// <summary>What Black had left at the end of the match, in milliseconds.</summary>
+    public long? BlackMsLeft { get; private set; }
+
     public int WhiteEloBefore { get; private set; }
 
     public int BlackEloBefore { get; private set; }
@@ -67,6 +88,7 @@ public sealed class MatchRecord
 /// <summary>What the matchmaker knows about a match that has just ended, before it is rated and saved.</summary>
 /// <param name="StartFen">Null for the standard starting position.</param>
 /// <param name="Moves">Coordinate notation separated by spaces, such as "e2e4 e7e5 e7e8q".</param>
+/// <param name="Times">Null if they are not known.</param>
 public sealed record FinishedMatch(
     string MatchId,
     int WhiteId,
@@ -76,4 +98,8 @@ public sealed record FinishedMatch(
     string? StartFen,
     string Moves,
     DateTimeOffset StartedAt,
-    DateTimeOffset EndedAt);
+    DateTimeOffset EndedAt,
+    MatchTimes? Times);
+
+/// <summary>The clocks of a finished match, as <see cref="MatchRecord"/> keeps them.</summary>
+public sealed record MatchTimes(int InitialSeconds, string MoveClocks, long WhiteMsLeft, long BlackMsLeft);

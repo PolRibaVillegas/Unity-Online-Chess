@@ -43,6 +43,26 @@ public class ClockTests
     }
 
     [Fact]
+    public void EachMove_KeepsWhatItsPlayerHadLeft()
+    {
+        var time = new FakeTime();
+        var match = new Match("m", time: time);
+        time.Advance(Seconds(15));
+        match.TryMove(PlayerColor.White, "e2", "e4", null);
+        time.Advance(Seconds(3));
+
+        // A pause is not charged to anybody, and a refused move leaves no trace.
+        match.Pause(time.GetTimestamp());
+        time.Advance(Seconds(25));
+        match.Resume(time.GetTimestamp());
+        match.TryMove(PlayerColor.Black, "e7", "e4", null);
+        time.Advance(Seconds(9));
+        match.TryMove(PlayerColor.Black, "e7", "e5", null);
+
+        Assert.Equal(new long?[] { 295_000, 298_000 }, match.State().Moves.Select(move => move.MsLeft));
+    }
+
+    [Fact]
     public void Abandoning_GivesTheOtherPlayerTheWinAndStopsTheClocksAtThatMoment()
     {
         var time = new FakeTime();

@@ -73,6 +73,8 @@ namespace ChessClient.Screens
 
         // On the analysis board, and after "View board": the position that is shown comes from here.
         private MoveLine _line;
+        // Only after "View board". Null if the times are not known.
+        private ReplayClocks _replayClocks;
         private MoveExplorer _explorer;
         private Button _clearButton;
 
@@ -288,6 +290,14 @@ namespace ChessClient.Screens
 
         private void ShowOnlineClocks()
         {
+            if (_replayClocks != null)
+            {
+                _hud.ShowClocks(
+                    _replayClocks.SecondsLeft(PlayerColor.White, _line),
+                    _replayClocks.SecondsLeft(PlayerColor.Black, _line), null, _boardView.Orientation);
+                return;
+            }
+
             PlayerColor? running = _online.RunningClock;
             string grace = running.HasValue
                 ? OnlineGameTexts.Grace(_online.GraceSecondsLeft(running.Value))
@@ -410,9 +420,10 @@ namespace ChessClient.Screens
             _line = _online.CreateReplay();
             if (_line == null) return;
 
+            _replayClocks = _online.CreateReplayClocks();
+
             // Where the draw button was.
             MoveExplorer.CreateButton(_canvas, "Flip board", -120f, () => FlipBoard(ShownPosition));
-            // The clocks stay as they were at the end of the match.
             _explorer = new MoveExplorer(_canvas, _line, _controller, _hud, "Back to game", -210f, () =>
             {
                 ShowOnlineStatus();
