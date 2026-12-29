@@ -1,6 +1,7 @@
 using System.Net.WebSockets;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
+using Chess.Server.Data;
 using Chess.Server.Matchmaking;
 using Chess.Server.Rating;
 
@@ -12,15 +13,17 @@ public sealed class MessageDispatcher
     private readonly SocketAuthenticator _authenticator;
     private readonly Matchmaker _matchmaker;
     private readonly Leaderboard _leaderboard;
+    private readonly MatchHistory _history;
     private readonly ILogger<MessageDispatcher> _logger;
 
     public MessageDispatcher(
-        SocketAuthenticator authenticator, Matchmaker matchmaker, Leaderboard leaderboard,
+        SocketAuthenticator authenticator, Matchmaker matchmaker, Leaderboard leaderboard, MatchHistory history,
         ILogger<MessageDispatcher> logger)
     {
         _authenticator = authenticator;
         _matchmaker = matchmaker;
         _leaderboard = leaderboard;
+        _history = history;
         _logger = logger;
     }
 
@@ -136,7 +139,28 @@ public sealed class MessageDispatcher
 
             case MessageTypes.LeaderboardRequest:
                 await SendReadAsync(connection, envelope.Id, MessageTypes.Leaderboard,
-                    () => _leaderboard.ReadAsync(connection.User.UserId, cancellationToken), cancellationToken);
+                    async () => await _leaderboard.ReadAsync(connection.User.UserId, cancellationToken),
+                    cancellationToken);
+                break;
+
+            case MessageTypes.MyGamesRequest:
+                await SendReadAsync(connection, envelope.Id, MessageTypes.MyGames,
+                    async () => await _history.ListAsync(connection.User.UserId, cancellationToken),
+                    cancellationToken);
+                break;
+
+            case MessageTypes.SavedMatchRequest:
+                if (!ProtocolCodec.TryReadPayload(envelope, out SavedMatchRequestPayload saved))
+                {
+                    SendError(connection, envelope.Id,
+                        ErrorCodes.InvalidPayload, "saved_match_request needs a \"matchId\" string.");
+                    break;
+                }
+
+                // The same answer for a match of other players, so that nobody learns that it exists.
+                await SendReadAsync(connection, envelope.Id, MessageTypes.SavedMatch,
+                    () => _history.FindAsync(connection.User.UserId, saved.MatchId, cancellationToken),
+                    cancellationToken);
                 break;
 
             default:
@@ -146,14 +170,15 @@ public sealed class MessageDispatcher
     }
 
     /// <summary>
-    /// Answers with something read from the database. If that fails, only this request does: the
-    /// connection stays open, because the player may need it for a match.
+    /// Answers with something read from the database, or with "no_match" if there is no such thing.
+    /// If reading fails, only this request does: the connection stays open, because the player may
+    /// need it for a match.
     /// </summary>
     private async Task SendReadAsync<T>(
-        ClientConnection connection, string? id, string replyType, Func<Task<T>> read,
+        ClientConnection connection, string? id, string replyType, Func<Task<T?>> read,
         CancellationToken cancellationToken) where T : class
     {
-        T reply;
+        T? reply;
         try
         {
             reply = await read();
@@ -163,6 +188,12 @@ public sealed class MessageDispatcher
         {
             _logger.LogError(exception, "Client {Client}: could not read \"{ReplyType}\".", connection.LogName, replyType);
             SendError(connection, id, ErrorCodes.Unavailable, "The server could not read this. Try again.");
+            return;
+        }
+
+        if (reply == null)
+        {
+            SendError(connection, id, ErrorCodes.NoMatch, "You have no finished match with that id.");
             return;
         }
 

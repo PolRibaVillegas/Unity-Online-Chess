@@ -154,6 +154,30 @@ namespace ChessClient.UI
             return hexagon;
         }
 
+        /// <summary>A see-through row of a list that can be clicked. It gets brighter under the mouse.</summary>
+        public static Button CreateRowButton(
+            RectTransform parent, string name, Vector2 anchor, Vector2 position, Vector2 size, UnityAction onClick)
+        {
+            Image row = CreateLongHexagon(parent, name, anchor, position, size);
+            row.color = Theme.RowPressed;
+            row.raycastTarget = true;
+
+            var button = row.gameObject.AddComponent<Button>();
+            button.targetGraphic = row;
+            // Not selected by a click: from here, the arrow keys would reach buttons under the panel.
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
+            // They multiply the color of the image, which is the strongest of the three.
+            ColorBlock colors = ColorBlock.defaultColorBlock;
+            colors.normalColor = new Color(1f, 1f, 1f, Theme.Row.a / Theme.RowPressed.a);
+            colors.highlightedColor = new Color(1f, 1f, 1f, 0.65f);
+            colors.pressedColor = Color.white;
+            colors.selectedColor = colors.normalColor;
+            button.colors = colors;
+            ButtonSounds.Add(button, press: true);
+            button.onClick.AddListener(onClick);
+            return button;
+        }
+
         /// <summary>Makes the text smaller, down to this size, when it does not fit in its label.</summary>
         public static void ShrinkToFit(TextMeshProUGUI label, float smallest)
         {

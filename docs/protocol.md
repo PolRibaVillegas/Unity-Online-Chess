@@ -42,6 +42,10 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `game_over` | Server to client | `matchId`, `color` (the color the receiver played: `white` or `black`), `result`, `reason` and `clocks`, all required, see [Game](#game), plus `elo` when the match was rated, see [Rating](#rating), and `missed`: true for a result sent after a login, left out otherwise |
 | `leaderboard_request` | Client to server | none |
 | `leaderboard` | Server to client | `entries` (list, required) and `you`, see [Leaderboard](#leaderboard) |
+| `my_games_request` | Client to server | none |
+| `my_games` | Server to client | `games` (list, required), see [My games](#my-games) |
+| `saved_match_request` | Client to server | `matchId` (string, required) |
+| `saved_match` | Server to client | `summary`, `startFen`, `moves` (required) and `times`, see [My games](#my-games) |
 
 Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`, `unavailable`.
 
@@ -202,6 +206,30 @@ The server does not start if the position is invalid or already finished. Withou
 - If the server cannot read the database, the reply is an `error` with `unavailable`. The connection stays open.
 - The server does not send changes. The client asks each time the main menu opens or the connection returns there.
 
+## My games
+
+Both requests need an authenticated connection, and the replies copy the `id`. `my_games_request` is answered with `my_games`:
+
+```json
+{ "games": [ { "matchId": "...", "color": "white", "opponentName": "Anna", "opponentElo": 1210, "result": "white", "reason": "checkmate", "elo": { "before": 1200, "after": 1216 }, "endedAt": 1798459200000 } ] }
+```
+
+- `games` has the player's last 50 finished matches, newest first, without their moves. It can be empty.
+- `color` and `elo` are those of the player who asked. `opponentElo` is from before the match.
+- `result` and `reason` are the same as in `game_over`. `endedAt` is in Unix milliseconds.
+
+`saved_match_request` is answered with `saved_match`:
+
+```json
+{ "summary": { "matchId": "..." }, "startFen": "...", "moves": [ { "from": "e2", "to": "e4", "msLeft": 298000 } ], "times": { "initialSeconds": 300, "whiteMsLeft": 290000, "blackMsLeft": 0 } }
+```
+
+- `summary` has all the fields of an entry of `games`. `moves` has every move, as in `match_state`.
+- `times` has the clocks at the start and at the end. Matches saved before the times existed have no `times`, and their moves have no `msLeft`.
+- A player only gets matches they played in. Any other `matchId`, also of a match still being played, gets the same `error` with `no_match`, so nobody learns that the match exists.
+- Of the opponent, only the username and Elo are sent.
+- If the server cannot read the database or the saved match, the reply is an `error` with `unavailable`. The connection stays open.
+
 ## Connection
 
 The endpoint is `/ws` (`ws://localhost:5260/ws` in development). Each message is one WebSocket **text** message in UTF-8. A message that cannot be understood gets an `error` reply, and the connection stays open.
@@ -333,4 +361,4 @@ The client sends `ProtocolInfo.Version` (now 6) in the `auth` payload, and the s
 - The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
 - Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
 
-Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard and `msLeft` in the moves of `match_state`.
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard, My games and `msLeft` in the moves of `match_state`.

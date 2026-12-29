@@ -69,6 +69,15 @@ namespace ChessClient.App
         /// <summary>The leaderboard, as last loaded. It stays across scene changes.</summary>
         public ServerQuery<LeaderboardPayload> Leaderboard { get; private set; }
 
+        /// <summary>The list of the player's finished matches, as last loaded.</summary>
+        public ServerQuery<MyGamesPayload> MyGames { get; private set; }
+
+        /// <summary>The finished match that was opened last.</summary>
+        public ServerQuery<SavedMatchPayload> SavedMatch { get; private set; }
+
+        /// <summary>The finished match that the Game scene must replay, or null. An online match goes first.</summary>
+        public SavedGame SavedGameRequested { get; private set; }
+
         /// <summary>
         /// True when the Game scene was opened for an online match, false for the local game.
         /// The Game scene reads it when it starts.
@@ -98,6 +107,9 @@ namespace ChessClient.App
         private const float LongestQuitSeconds = 1.5f;
 
         private bool _quitting;
+
+        // Coming back from a replay, until the main screen has opened the list again.
+        private bool _myGamesPending;
 
         // Until a match is found or the search ends.
         private bool _searching;
@@ -154,11 +166,22 @@ namespace ChessClient.App
                 problem => Debug.LogWarning("[Leaderboard] " + problem),
                 MessageTypes.LeaderboardRequest, MessageTypes.Leaderboard);
 
+            Instance.MyGames = new ServerQuery<MyGamesPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[My games] " + problem),
+                MessageTypes.MyGamesRequest, MessageTypes.MyGames);
+            Instance.SavedMatch = new ServerQuery<SavedMatchPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[My games] " + problem),
+                MessageTypes.SavedMatchRequest, MessageTypes.SavedMatch);
+
             // The connection lives as long as this object, so these are never removed.
             // Matchmaking comes first, so that it has changed before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Online.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Leaderboard.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.MyGames.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.SavedMatch.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
             // The game starts before the scene changes, because "match_state" follows at once.
             Instance.Matchmaking.MatchFound += Instance.Online.Begin;
@@ -251,6 +274,7 @@ namespace ChessClient.App
 
             _matchNotice = null;
             _mainPending = false;
+            _myGamesPending = false;
             OnlineGameRequested = true;
             SceneManager.LoadScene(SceneNames.Game);
         }
@@ -359,6 +383,8 @@ namespace ChessClient.App
             Matchmaking?.Dispose();
             Online?.Dispose();
             Leaderboard?.Dispose();
+            MyGames?.Dispose();
+            SavedMatch?.Dispose();
             Auth?.Dispose();
         }
 
@@ -406,6 +432,7 @@ namespace ChessClient.App
 
         public void GoToLogin()
         {
+            _myGamesPending = false;
             OnlineGameRequested = false;
             SceneManager.LoadScene(SceneNames.Login);
         }
@@ -417,17 +444,33 @@ namespace ChessClient.App
         }
 
         /// <summary>Opens the local game. An online match opens the Game scene by itself.</summary>
-        public void GoToGame()
+        public void GoToGame() => OpenGameScene(false, null);
+
+        public void GoToAnalysis() => OpenGameScene(true, null);
+
+        /// <summary>Opens the replay of a finished match.</summary>
+        public void GoToSavedGame(SavedGame game) => OpenGameScene(false, game);
+
+        /// <summary>Opens the main screen with the list of finished matches over it.</summary>
+        public void GoToMyGames()
         {
-            OnlineGameRequested = false;
-            AnalysisRequested = false;
-            SceneManager.LoadScene(SceneNames.Game);
+            _myGamesPending = true;
+            GoToMain();
         }
 
-        public void GoToAnalysis()
+        /// <summary>Returns once whether the main screen must open the list of finished matches.</summary>
+        public bool TakeMyGamesRequest()
+        {
+            bool pending = _myGamesPending;
+            _myGamesPending = false;
+            return pending;
+        }
+
+        private void OpenGameScene(bool analysis, SavedGame saved)
         {
             OnlineGameRequested = false;
-            AnalysisRequested = true;
+            AnalysisRequested = analysis;
+            SavedGameRequested = saved;
             SceneManager.LoadScene(SceneNames.Game);
         }
     }

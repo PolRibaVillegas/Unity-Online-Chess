@@ -45,7 +45,7 @@ namespace ChessClient.Net
         public static string Status(OnlineGame game)
         {
             if (game.Phase == OnlineGamePhase.None) return "";
-            if (game.Phase == OnlineGamePhase.Over) return Lines(Lines(Title(game), Reason(game.Reason)), Elo(game.MyElo));
+            if (game.Phase == OnlineGamePhase.Over) return Ending(game.Result, game.MyColor, game.Reason, game.MyElo);
             if (game.IsReconnecting) return Reconnecting;
             if (game.Position == null) return game.IsStateInvalid ? LoadFailed : Starting;
             if (game.IsStateInvalid) return UpdateFailed;
@@ -114,14 +114,20 @@ namespace ChessClient.Net
         }
 
         /// <summary>How a finished game went for this player.</summary>
-        public static string Title(OnlineGame game)
-        {
-            if (game.Result == GameResults.Draw) return Draw;
-            if (game.Result != GameResults.White && game.Result != GameResults.Black) return GameOver;
+        public static string Title(OnlineGame game) => Title(game.Result, game.MyColor);
 
-            string mine = game.MyColor == PlayerColor.White ? GameResults.White : GameResults.Black;
-            return game.Result == mine ? YouWin : YouLose;
+        private static string Title(string result, PlayerColor myColor)
+        {
+            if (result == GameResults.Draw) return Draw;
+            if (result != GameResults.White && result != GameResults.Black) return GameOver;
+
+            string mine = myColor == PlayerColor.White ? GameResults.White : GameResults.Black;
+            return result == mine ? YouWin : YouLose;
         }
+
+        /// <summary>The text beside the board after the game: how it went, why it ended and the rating.</summary>
+        public static string Ending(string result, PlayerColor myColor, string reason, EloChangePayload elo) =>
+            Lines(Lines(Title(result, myColor), Reason(reason)), Elo(elo));
 
         /// <summary>The player's new rating and the change, such as "Elo 1216 (+16)".</summary>
         /// <param name="elo">Null for a finished game that the server could not rate.</param>

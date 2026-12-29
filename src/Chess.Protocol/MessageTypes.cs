@@ -15,6 +15,8 @@ namespace Chess.Protocol
         public const string DrawAccept = "draw_accept";
         public const string DrawDecline = "draw_decline";
         public const string LeaderboardRequest = "leaderboard_request";
+        public const string MyGamesRequest = "my_games_request";
+        public const string SavedMatchRequest = "saved_match_request";
 
         // Server to client.
         public const string AuthOk = "auth_ok";
@@ -32,6 +34,8 @@ namespace Chess.Protocol
         public const string OpponentDisconnected = "opponent_disconnected";
         public const string OpponentReconnected = "opponent_reconnected";
         public const string Leaderboard = "leaderboard";
+        public const string MyGames = "my_games";
+        public const string SavedMatch = "saved_match";
         public const string Error = "error";
     }
 }

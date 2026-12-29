@@ -17,7 +17,8 @@ namespace ChessClient.Screens
     /// a local clock. Opened for an online match, it shows what OnlineGame holds, as the server
     /// decides it, the draw offers and the dialogs for resigning and for the end of the game. After
     /// the match, "View board" starts the replay of its moves, where other moves can be tried. Opened
-    /// as the analysis board, both sides are moved freely, without clocks.
+    /// as the analysis board, both sides are moved freely, without clocks. Opened for a finished match
+    /// from the list, it is only the replay.
     /// It also keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
@@ -71,9 +72,9 @@ namespace ChessClient.Screens
         private RectTransform _endPanel;
         private bool _endShown;
 
-        // On the analysis board, and after "View board": the position that is shown comes from here.
+        // On the analysis board, in a replay from the list and after "View board": the position that is shown comes from here.
         private MoveLine _line;
-        // Only after "View board". Null if the times are not known.
+        // Only in a replay. Null if the times are not known.
         private ReplayClocks _replayClocks;
         private MoveExplorer _explorer;
         private Button _clearButton;
@@ -97,8 +98,8 @@ namespace ChessClient.Screens
                 match = app.Online.Match;
             }
 
-            // Online, this only gives the board its size; the position comes from the server.
-            _game = match == null ? CreateGame() : GameState.NewGame();
+            // For a match, this only gives the board its size; the position comes from the server.
+            _game = match == null && app.SavedGameRequested == null ? CreateGame() : GameState.NewGame();
             _firstMoveNumber = _game.FullmoveNumber;
 
             HiveBackground.CreateBehindBoard(_camera);
@@ -109,6 +110,7 @@ namespace ChessClient.Screens
             _topBar = new PlayerBar(_canvas, _game.Board.Width);
             _bottomBar = new PlayerBar(_canvas, _game.Board.Width);
             if (match != null) StartOnlineMatch(app, match);
+            else if (app.SavedGameRequested != null) StartSavedGame(app, app.SavedGameRequested);
             else if (app.AnalysisRequested) StartAnalysis();
             else StartLocalGame();
         }
@@ -146,6 +148,39 @@ namespace ChessClient.Screens
                 _hud.ShowStatus(_line.Position, _line.IsInSideLine ? "Side line" : null);
                 ShowPlayers(_line.Position);
                 _clearButton.interactable = HasMoves();
+            });
+        }
+
+        private void StartSavedGame(AppFlow app, SavedGame saved)
+        {
+            _line = saved.Line;
+            _replayClocks = saved.Clocks;
+            _boardView.SetOrientation(saved.MyColor);
+
+            // Both ratings are from before the match.
+            string myName = (app.Session?.Username ?? "You") + " (Elo " + saved.Summary.Elo.Before + ")";
+            string opponentName = saved.Summary.OpponentName + " (Elo " + saved.Summary.OpponentElo + ")";
+            bool amWhite = saved.MyColor == PlayerColor.White;
+            _whiteName = amWhite ? myName : opponentName;
+            _blackName = amWhite ? opponentName : myName;
+
+            _hud = new GameHud(_canvas, withClocks: _replayClocks != null);
+            _controller = new GameController(
+                () => _line.Position, () => true, move => _line.TryMove(move), _boardView,
+                new PromotionPicker(_canvas));
+
+            MoveExplorer.CreateButton(_canvas, MyGamesTexts.Back, -30f, app.GoToMyGames);
+            MoveExplorer.CreateButton(_canvas, "Flip board", -120f, () =>
+            {
+                FlipBoard(_line.Position);
+                ShowReplayClocks();
+            });
+            _explorer = new MoveExplorer(_canvas, _line, _controller, _hud, "Back to game", -210f, () =>
+            {
+                if (_line.IsInSideLine) _hud.ShowStatus(_line.Position, "Side line");
+                else _hud.ShowText(saved.Status);
+                ShowPlayers(_line.Position);
+                ShowReplayClocks();
             });
         }
 
@@ -288,13 +323,20 @@ namespace ChessClient.Screens
             _retryButton.interactable = network.State == ConnectionState.WaitingToReconnect;
         }
 
+        private void ShowReplayClocks()
+        {
+            if (_replayClocks == null) return;
+
+            _hud.ShowClocks(
+                _replayClocks.SecondsLeft(PlayerColor.White, _line),
+                _replayClocks.SecondsLeft(PlayerColor.Black, _line), null, _boardView.Orientation);
+        }
+
         private void ShowOnlineClocks()
         {
             if (_replayClocks != null)
             {
-                _hud.ShowClocks(
-                    _replayClocks.SecondsLeft(PlayerColor.White, _line),
-                    _replayClocks.SecondsLeft(PlayerColor.Black, _line), null, _boardView.Orientation);
+                ShowReplayClocks();
                 return;
             }
 

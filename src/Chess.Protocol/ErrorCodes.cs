@@ -27,7 +27,10 @@ namespace Chess.Protocol
         /// <summary>"queue_join" while the player is in a match.</summary>
         public const string AlreadyInMatch = "already_in_match";
 
-        /// <summary>A message about a match (such as "move" or "resign") without that match in progress.</summary>
+        /// <summary>
+        /// A message about a match (such as "move" or "resign") without that match in progress, or
+        /// "saved_match_request" for a match that the player has not finished.
+        /// </summary>
         public const string NoMatch = "no_match";
 
         /// <summary>"draw_offer" while the sender's offer is pending, or too soon after their last one.</summary>
