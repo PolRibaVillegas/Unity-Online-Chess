@@ -25,7 +25,8 @@ namespace ChessClient.Screens
             _network = AppFlow.Instance.Network;
             var bottom = new Vector2(0.5f, 0f);
 
-            _status = UiFactory.CreateLabel(canvas, "", 32f, bottom, new Vector2(0f, 120f), new Vector2(1400f, 60f));
+            // Between the leaderboard and the analysis board. A long text takes two lines.
+            _status = UiFactory.CreateLabel(canvas, "", 32f, bottom, new Vector2(0f, 120f), new Vector2(840f, 60f));
             _reconnectButton = UiFactory.CreateButton(
                 canvas, "Reconnect", bottom, new Vector2(0f, 40f), _network.Reconnect);
 

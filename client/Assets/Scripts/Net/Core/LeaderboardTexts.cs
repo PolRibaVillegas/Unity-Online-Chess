@@ -11,12 +11,18 @@ namespace ChessClient.Net
     {
         public const string Title = "Leaderboard";
         public const string Loading = "Loading...";
-        public const string Failed = "The leaderboard could not be loaded.\nCheck the connection and try again.";
+        public const string Failed = "The leaderboard could not be loaded.";
+        public const string NotLoggedIn = "Log in to see the leaderboard.";
+        public const string NotConnected = "Waiting for the server...";
         public const string NoPlace = "Finish a match to enter the leaderboard";
 
         /// <summary>The text in place of the rows, or null when there are rows to show.</summary>
-        public static string Message(QueryState state, LeaderboardPayload leaderboard)
+        public static string Message(
+            bool hasLogin, bool isConnected, QueryState state, LeaderboardPayload leaderboard)
         {
+            if (!hasLogin) return NotLoggedIn;
+            // Rows that were already loaded stay while the connection is down.
+            if (state != QueryState.Loaded && !isConnected) return NotConnected;
             if (state == QueryState.Failed) return Failed;
             if (state != QueryState.Loaded) return Loading;
 

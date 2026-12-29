@@ -11,11 +11,15 @@ namespace ChessClient.Screens
 {
     /// <summary>
     /// The main menu: who is logged in, the search for an online match, the local game, the analysis
-    /// board, the settings and logout. Without a login, only what does not need the server works.
+    /// board, the leaderboard, the settings and logout. Without a login, only what does not need the server works.
     /// The search itself is in <see cref="MatchmakingClient"/>, which stays across scenes.
     /// </summary>
     public sealed class MainScreen : MonoBehaviour
     {
+        // What is at both sides starts under the texts at the top, which can be long.
+        private const float SideMargin = 60f;
+        private const float SidesTop = 70f;
+
         private MatchmakingClient _matchmaking;
         private TextMeshProUGUI _who;
         private TextMeshProUGUI _status;
@@ -24,7 +28,6 @@ namespace ChessClient.Screens
         private TextMeshProUGUI _mainButtonLabel;
         private Button _localButton;
         private Button _analysisButton;
-        private Button _leaderboardButton;
         private bool _hasLogin;
 
         // Real time, so the timer stays correct if the window loses focus and Unity pauses.
@@ -62,9 +65,7 @@ namespace ChessClient.Screens
                 UiFactory.CreateButton(canvas, "Log in", center, new Vector2(0f, -220f), AppFlow.Instance.GoToLogin);
             UiFactory.CreateButton(canvas, "Exit game", center, new Vector2(0f, -300f), AppFlow.Quit);
             CreateAnalysisBoard(canvas);
-            _leaderboardButton = UiFactory.CreateButton(
-                canvas, LeaderboardTexts.Title, new Vector2(0f, 0.5f), new Vector2(60f, 20f),
-                () => LeaderboardPanel.Open(canvas));
+            LeaderboardPanel.Create(canvas, SideMargin, SidesTop);
             if (_hasLogin) ConnectionPanel.Create(canvas);
             UiFactory.CreateVersionLabel(canvas);
 
@@ -79,11 +80,10 @@ namespace ChessClient.Screens
             Refresh();
         }
 
-        // On the right, under the texts at the top, which can be long. The left side is for the other players.
+        // On the right. The leaderboard is on the left.
         private void CreateAnalysisBoard(RectTransform canvas)
         {
             const float squareSize = 57f;
-            const float top = 70f;
             var topRight = new Vector2(1f, 1f);
             var middleRight = new Vector2(1f, 0.5f);
 
@@ -92,12 +92,12 @@ namespace ChessClient.Screens
                 AppFlow.Instance.GoToAnalysis);
             var board = (RectTransform)_analysisButton.transform;
             board.pivot = topRight;
-            board.anchoredPosition = new Vector2(-60f, top);
+            board.anchoredPosition = new Vector2(-SideMargin, SidesTop);
 
             TextMeshProUGUI caption = UiFactory.CreateLabel(
                 canvas, "Analysis board", 36f, middleRight, Vector2.zero, new Vector2(board.sizeDelta.x, 50f));
             caption.rectTransform.pivot = topRight;
-            caption.rectTransform.anchoredPosition = new Vector2(-60f, top - board.sizeDelta.y - 5f);
+            caption.rectTransform.anchoredPosition = new Vector2(-SideMargin, SidesTop - board.sizeDelta.y - 5f);
         }
 
         private void OnDestroy()
@@ -174,7 +174,6 @@ namespace ChessClient.Screens
             bool free = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy;
             _localButton.interactable = free;
             _analysisButton.interactable = free;
-            _leaderboardButton.interactable = _matchmaking.IsConnected;
 
             ShowStatus();
         }

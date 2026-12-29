@@ -109,10 +109,21 @@ public class ServerQueryTests
     [Fact]
     public void Texts_SayWhyThereAreNoRows()
     {
-        Assert.Equal(LeaderboardTexts.Loading, LeaderboardTexts.Message(QueryState.Loading, null));
-        Assert.Equal(LeaderboardTexts.Failed, LeaderboardTexts.Message(QueryState.Failed, null));
-        Assert.Equal(LeaderboardTexts.NoPlace, LeaderboardTexts.Message(QueryState.Loaded, Leaderboard(null)));
-        Assert.Null(LeaderboardTexts.Message(QueryState.Loaded, Leaderboard(null, Entry(1, "Anna"))));
+        Assert.Equal(LeaderboardTexts.NotLoggedIn, LeaderboardTexts.Message(false, false, QueryState.Failed, null));
+        Assert.Equal(LeaderboardTexts.NotConnected, LeaderboardTexts.Message(true, false, QueryState.Failed, null));
+        Assert.Equal(LeaderboardTexts.Loading, LeaderboardTexts.Message(true, true, QueryState.Loading, null));
+        Assert.Equal(LeaderboardTexts.Failed, LeaderboardTexts.Message(true, true, QueryState.Failed, null));
+        Assert.Equal(LeaderboardTexts.NoPlace,
+            LeaderboardTexts.Message(true, true, QueryState.Loaded, Leaderboard(null)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Rows_AreShown_AlsoWhenTheConnectionIsLostAfterwards(bool isConnected)
+    {
+        Assert.Null(LeaderboardTexts.Message(
+            true, isConnected, QueryState.Loaded, Leaderboard(null, Entry(1, "Anna"))));
     }
 
     [Fact]

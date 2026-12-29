@@ -200,7 +200,7 @@ The server does not start if the position is invalid or already finished. Withou
 - `you` is the player who asked, also when they are in `entries`. It is left out if they have not finished a match.
 - Only usernames and Elo are sent, never emails.
 - If the server cannot read the database, the reply is an `error` with `unavailable`. The connection stays open.
-- The server does not send changes. The client asks each time the leaderboard is opened.
+- The server does not send changes. The client asks each time the main menu opens or the connection returns there.
 
 ## Connection
 
