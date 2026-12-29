@@ -18,6 +18,14 @@ namespace ChessClient.Net
         public const string Opening = "Opening the game...";
         public const string OpenFailed = "This game could not be opened.";
         public const string Back = "Back to my games";
+        public const string LastGame = "My last game";
+
+        /// <summary>
+        /// The text under the board in the main menu. The board opens the list, or without a
+        /// connection only the last match, if it is on this PC.
+        /// </summary>
+        public static string BoardCaption(bool isConnected, bool hasLastGame) =>
+            !isConnected && hasLastGame ? LastGame : Title;
 
         /// <summary>The text in place of the rows, or null when there are rows to show.</summary>
         public static string Message(bool isConnected, QueryState state, MyGamesPayload games)

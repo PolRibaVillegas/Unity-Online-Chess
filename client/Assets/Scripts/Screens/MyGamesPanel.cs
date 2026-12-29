@@ -172,7 +172,7 @@ namespace ChessClient.Screens
             SavedGame game = SavedGame.Create(_match.Result);
             // A match that the server has just given back goes first.
             if (game != null && AppFlow.Instance.Matchmaking.State == MatchmakingState.Idle)
-                AppFlow.Instance.GoToSavedGame(game);
+                AppFlow.Instance.GoToSavedGame(game, fromList: true);
             else
                 _notice.text = MyGamesTexts.OpenFailed;
         }

@@ -169,7 +169,8 @@ namespace ChessClient.Screens
                 () => _line.Position, () => true, move => _line.TryMove(move), _boardView,
                 new PromotionPicker(_canvas));
 
-            MoveExplorer.CreateButton(_canvas, MyGamesTexts.Back, -30f, app.GoToMyGames);
+            if (app.SavedGameIsFromList) MoveExplorer.CreateButton(_canvas, MyGamesTexts.Back, -30f, app.GoToMyGames);
+            else MoveExplorer.CreateButton(_canvas, "Back to menu", -30f, app.GoToMain);
             MoveExplorer.CreateButton(_canvas, "Flip board", -120f, () =>
             {
                 FlipBoard(_line.Position);

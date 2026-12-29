@@ -75,8 +75,14 @@ namespace ChessClient.App
         /// <summary>The finished match that was opened last.</summary>
         public ServerQuery<SavedMatchPayload> SavedMatch { get; private set; }
 
+        /// <summary>The player's last finished match, also without a connection.</summary>
+        public LastGame LastGame { get; private set; }
+
         /// <summary>The finished match that the Game scene must replay, or null. An online match goes first.</summary>
         public SavedGame SavedGameRequested { get; private set; }
+
+        /// <summary>Whether <see cref="SavedGameRequested"/> was opened from the list, and goes back to it.</summary>
+        public bool SavedGameIsFromList { get; private set; }
 
         /// <summary>
         /// True when the Game scene was opened for an online match, false for the local game.
@@ -175,6 +181,12 @@ namespace ChessClient.App
                 problem => Debug.LogWarning("[My games] " + problem),
                 MessageTypes.SavedMatchRequest, MessageTypes.SavedMatch);
 
+            string lastGameFile = Application.isEditor ? "last-game-editor.json" : "last-game.json";
+            Instance.LastGame = new LastGame(
+                Path.Combine(Application.persistentDataPath, lastGameFile), Instance._memory.IsSaved,
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Last game] " + problem));
+
             // The connection lives as long as this object, so these are never removed.
             // Matchmaking comes first, so that it has changed before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
@@ -182,6 +194,7 @@ namespace ChessClient.App
             Instance.Network.StateChanged += Instance.Leaderboard.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.MyGames.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.SavedMatch.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.LastGame.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
             // The game starts before the scene changes, because "match_state" follows at once.
             Instance.Matchmaking.MatchFound += Instance.Online.Begin;
@@ -207,6 +220,7 @@ namespace ChessClient.App
             string token = _memory.Restore();
             if (token == null) return false;
 
+            LastGame.Restore(token);
             Network.Connect(Server.Socket, token);
             return true;
         }
@@ -230,6 +244,7 @@ namespace ChessClient.App
             _matchNotice = null;
             Session = new PlayerSession(login.Username, login.Elo);
             _memory.Remember(login.Token, login.ExpiresAt);
+            LastGame.Begin(login.Token);
             Network.Connect(Server.Socket, login.Token);
             GoToMain();
         }
@@ -298,6 +313,8 @@ namespace ChessClient.App
         // A game was rated. The main screen shows the new Elo, now or when it opens next.
         private void OnEloChanged(int elo)
         {
+            // There is a new last match. Asked for now, because the game can be closed before the menu opens.
+            LastGame.Update();
             if (Session == null) return;
 
             Session = new PlayerSession(Session.Username, elo);
@@ -374,6 +391,8 @@ namespace ChessClient.App
             if (notice == null) return;
 
             _memory.ServerEnded(cause);
+            // The file stays exactly when the saved login does.
+            LastGame.End(keepFile: cause == DisconnectCause.Replaced);
             LeaveSession();
             _loginNotice = notice;
         }
@@ -385,6 +404,7 @@ namespace ChessClient.App
             Leaderboard?.Dispose();
             MyGames?.Dispose();
             SavedMatch?.Dispose();
+            LastGame?.Dispose();
             Auth?.Dispose();
         }
 
@@ -395,6 +415,7 @@ namespace ChessClient.App
         public void LogOut()
         {
             string token = _memory.Forget();
+            LastGame.End(keepFile: false);
             LeaveSession();
             if (token != null) TellServerAboutLogout(token);
         }
@@ -449,7 +470,12 @@ namespace ChessClient.App
         public void GoToAnalysis() => OpenGameScene(true, null);
 
         /// <summary>Opens the replay of a finished match.</summary>
-        public void GoToSavedGame(SavedGame game) => OpenGameScene(false, game);
+        /// <param name="fromList">Whether it goes back to the list, and not only to the menu.</param>
+        public void GoToSavedGame(SavedGame game, bool fromList)
+        {
+            SavedGameIsFromList = fromList;
+            OpenGameScene(false, game);
+        }
 
         /// <summary>Opens the main screen with the list of finished matches over it.</summary>
         public void GoToMyGames()
