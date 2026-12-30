@@ -44,12 +44,19 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `leaderboard` | Server to client | `entries` (list, required) and `you`, see [Leaderboard](#leaderboard) |
 | `live_matches_request` | Client to server | none |
 | `live_matches` | Server to client | `matches` (list, required), see [Live matches](#live-matches) |
+| `watch` | Client to server | `matchId` (string, required), see [Watching a match](#watching-a-match) |
+| `unwatch` | Client to server | none |
+| `watch_state` | Server to client | `white`, `black`, `initialSeconds`, `state`, `viewers` (all required) |
+| `watch_move` | Server to client | the same as `move_applied` |
+| `watch_status` | Server to client | `matchId`, `clocks` (required) and `disconnectMsLeft` |
+| `watch_over` | Server to client | `matchId`, `result`, `reason`, `clocks` (required) and `elo` |
+| `viewers` | Server to client | `matchId`, `count` (both required) |
 | `my_games_request` | Client to server | none |
 | `my_games` | Server to client | `games` (list, required), see [My games](#my-games) |
 | `saved_match_request` | Client to server | `matchId` (string, required) |
 | `saved_match` | Server to client | `summary`, `startFen`, `moves` (required) and `times`, see [My games](#my-games) |
 
-Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`, `unavailable`.
+Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `already_searching`, `no_match`, `too_many_viewers`, `draw_offer_not_allowed`, `no_draw_offer`, `unavailable`.
 
 ## Matchmaking
 
@@ -222,6 +229,32 @@ The server does not start if the position is invalid or already finished. Withou
 - Only usernames and Elo are sent, never emails.
 - The server does not send changes. The client asks every 5 seconds while the main menu is open. The server makes the list at most once per second and gives everybody the same one, so it can be up to a second old, or a little more while a match is being saved.
 
+## Watching a match
+
+Any authenticated connection that is not searching or playing can watch a match. `watch` is answered with `watch_state`, which copies the `id`:
+
+```json
+{ "white": { "name": "Anna", "elo": 1250 }, "black": { "name": "Bob", "elo": 1190 }, "initialSeconds": 300, "state": { "matchId": "..." }, "viewers": 3 }
+```
+
+- `state` has all the fields of `match_state`, except `drawOfferBy`: a draw offer stays between the players, and viewers are told nothing about it.
+- The Elo is from the start of the match. Only usernames and Elo are sent, never emails.
+- After that, the viewer gets these messages, with no `id`:
+  - `watch_move` for every move, with the same payload as `move_applied`.
+  - `watch_status` when a player disconnects or returns. `disconnectMsLeft` is as in `match_state`, and is missing when both are connected. While both are offline, both timers and the clocks are paused.
+  - `watch_over` when the match ends. `elo` has the changes of both players, as in `game_over`, and is missing if the match could not be rated. The viewer is then no longer watching.
+- `viewers` has the number of viewers. The players and the viewers get it when the number changes, at most once per second. After `match_found`, the number is 0 until the player is told another: one who returns to a match that has viewers gets it after `match_state`. Nobody is told who is watching.
+- A viewer can only watch: a `move`, `request_state`, `resign` or draw message gets an `error` with `no_match`, like from anybody who is not in the match.
+- `unwatch` ends the watching. It has no reply, and does nothing for a client that is not watching. `queue_join` ends it too, and so does the end of the connection. After reconnecting, the client must send `watch` again.
+- A connection watches one match at a time: another `watch` ends the earlier one. `watch` for the same match sends its state again.
+- `watch` can get an `error` with:
+  - `already_in_match`: the player is in a match, also if it is the one they ask for.
+  - `already_searching`: the connection is in the queue.
+  - `no_match`: the match does not exist or has ended.
+  - `too_many_viewers`: the match has 50 viewers already.
+  A connection that was watching another match still watches it after such an error.
+- Messages to viewers are only queued. A viewer who reads too slowly is disconnected when their queue is full, and the match never waits for them.
+
 ## My games
 
 Both requests need an authenticated connection, and the replies copy the `id`. `my_games_request` is answered with `my_games`:
@@ -377,4 +410,4 @@ The client sends `ProtocolInfo.Version` (now 6) in the `auth` payload, and the s
 - The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
 - Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
 
-Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard, the live matches, My games and `msLeft` in the moves of `match_state`.
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard, the live matches, watching a match, My games and `msLeft` in the moves of `match_state`.

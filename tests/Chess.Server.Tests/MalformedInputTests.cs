@@ -159,6 +159,8 @@ public class MalformedInputTests
         ProtocolCodec.Encode(MessageTypes.QueueLeave, "l"),
         ProtocolCodec.Encode(MessageTypes.LeaderboardRequest, "b"),
         ProtocolCodec.Encode(MessageTypes.LiveMatchesRequest, "l"),
+        ProtocolCodec.Encode(MessageTypes.Watch, "w", new WatchPayload { MatchId = matchId }),
+        ProtocolCodec.Encode(MessageTypes.Unwatch, "u"),
         ProtocolCodec.Encode(MessageTypes.MyGamesRequest, "g"),
         ProtocolCodec.Encode(MessageTypes.SavedMatchRequest, "v", new SavedMatchRequestPayload { MatchId = matchId }),
         ProtocolCodec.Encode(MessageTypes.Auth, "a", new AuthPayload { Token = "x", ProtocolVersion = 1 })

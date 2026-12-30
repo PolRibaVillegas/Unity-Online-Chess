@@ -149,6 +149,15 @@ public sealed class MessageDispatcher
                 connection.Send(ProtocolCodec.Encode(MessageTypes.LiveMatches, envelope.Id, _liveMatches.Read()));
                 break;
 
+            case MessageTypes.Watch:
+                HandleWatch(connection, envelope);
+                break;
+
+            case MessageTypes.Unwatch:
+                // Any payload is ignored. There is no reply, also for a client that was not watching.
+                _matchmaker.StopWatching(connection);
+                break;
+
             case MessageTypes.MyGamesRequest:
                 await SendReadAsync(connection, envelope.Id, MessageTypes.MyGames,
                     async () => await _history.ListAsync(connection.User.UserId, cancellationToken),
@@ -204,6 +213,34 @@ public sealed class MessageDispatcher
         }
 
         connection.Send(ProtocolCodec.Encode(replyType, id, reply));
+    }
+
+    private void HandleWatch(ClientConnection connection, MessageEnvelope envelope)
+    {
+        if (!ProtocolCodec.TryReadPayload(envelope, out WatchPayload watch))
+        {
+            SendError(connection, envelope.Id, ErrorCodes.InvalidPayload, "watch needs a \"matchId\" string.");
+            return;
+        }
+
+        switch (_matchmaker.Watch(connection, envelope.Id, watch.MatchId))
+        {
+            case WatchOutcome.NoMatch:
+                SendError(connection, envelope.Id, ErrorCodes.NoMatch, "That match is not being played.");
+                break;
+
+            case WatchOutcome.AlreadyInMatch:
+                SendError(connection, envelope.Id, ErrorCodes.AlreadyInMatch, "Finish the current match first.");
+                break;
+
+            case WatchOutcome.AlreadySearching:
+                SendError(connection, envelope.Id, ErrorCodes.AlreadySearching, "Stop searching for a match first.");
+                break;
+
+            case WatchOutcome.TooManyViewers:
+                SendError(connection, envelope.Id, ErrorCodes.TooManyViewers, "This match has too many viewers.");
+                break;
+        }
     }
 
     private void HandleMatchAction(ClientConnection connection, MessageEnvelope envelope)

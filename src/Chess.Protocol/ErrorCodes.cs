@@ -24,14 +24,21 @@ namespace Chess.Protocol
         /// </summary>
         public const string VersionMismatch = "version_mismatch";
 
-        /// <summary>"queue_join" while the player is in a match.</summary>
+        /// <summary>"queue_join" or "watch" while the player is in a match.</summary>
         public const string AlreadyInMatch = "already_in_match";
 
         /// <summary>
         /// A message about a match (such as "move" or "resign") without that match in progress, or
-        /// "saved_match_request" for a match that the player has not finished.
+        /// "saved_match_request" for a match that the player has not finished. Also "watch" for a match
+        /// that is not being played.
         /// </summary>
         public const string NoMatch = "no_match";
+
+        /// <summary>"watch" while the player is searching for a match.</summary>
+        public const string AlreadySearching = "already_searching";
+
+        /// <summary>"watch" for a match that already has as many viewers as it can have.</summary>
+        public const string TooManyViewers = "too_many_viewers";
 
         /// <summary>"draw_offer" while the sender's offer is pending, or too soon after their last one.</summary>
         public const string DrawOfferNotAllowed = "draw_offer_not_allowed";

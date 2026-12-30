@@ -87,6 +87,18 @@ public sealed class MatchRoom
     /// <summary>Fires at the next moment something can end the game: a flag fall or a disconnect timer.</summary>
     public ITimer? Timer { get; set; }
 
+    /// <summary>The connections that watch the match. A player never does.</summary>
+    public HashSet<ClientConnection> Viewers { get; } = new();
+
+    /// <summary>The number of viewers that everybody knows, or null if they were told different ones.</summary>
+    public int? ViewersTold { get; set; } = 0;
+
+    /// <summary>When it was told (a timestamp of the matchmaker's time provider), or null if it never was.</summary>
+    public long? ViewersToldAt { get; set; }
+
+    /// <summary>Fires when a new number of viewers may be told. Null until it is needed.</summary>
+    public ITimer? ViewersTimer { get; set; }
+
     /// <summary>The seat of this account. The account must be one of the two players.</summary>
     public Seat SeatOf(int userId) => White.UserId == userId ? White : Black;
 

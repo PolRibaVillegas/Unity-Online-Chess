@@ -18,6 +18,8 @@ namespace Chess.Protocol
         public const string MyGamesRequest = "my_games_request";
         public const string SavedMatchRequest = "saved_match_request";
         public const string LiveMatchesRequest = "live_matches_request";
+        public const string Watch = "watch";
+        public const string Unwatch = "unwatch";
 
         // Server to client.
         public const string AuthOk = "auth_ok";
@@ -38,6 +40,11 @@ namespace Chess.Protocol
         public const string MyGames = "my_games";
         public const string SavedMatch = "saved_match";
         public const string LiveMatches = "live_matches";
+        public const string WatchState = "watch_state";
+        public const string WatchMove = "watch_move";
+        public const string WatchStatus = "watch_status";
+        public const string WatchOver = "watch_over";
+        public const string Viewers = "viewers";
         public const string Error = "error";
     }
 }
