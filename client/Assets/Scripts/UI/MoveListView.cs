@@ -53,20 +53,26 @@ namespace ChessClient.UI
         }
 
         /// <summary>Shows the moves with this one marked and in sight. The start, ply 0, is before them all.</summary>
-        public void ShowCurrent(string text, int ply, bool inSideLine)
+        /// <param name="keepsPlace">
+        /// Whether the list stays where it is if the mark was out of sight, because the player has scrolled away.
+        /// </param>
+        public void ShowCurrent(string text, int ply, bool inSideLine, bool keepsPlace = false)
         {
+            bool scrolls = !keepsPlace || IsMarkInSight();
             SetText(text);
 
             bool found = TryFindMove(MoveListText.LinkId(ply, inSideLine), out Rect move);
             _mark.gameObject.SetActive(found);
             if (!found)
             {
-                ScrollTo(0f);
+                if (scrolls) ScrollTo(0f);
                 return;
             }
 
             _mark.anchoredPosition = move.center;
             _mark.sizeDelta = move.size + new Vector2(2f * MarkPadding, 0f);
+
+            if (!scrolls) return;
 
             // Only as far as needed. The text goes down from 0.
             float scrolled = _label.rectTransform.anchoredPosition.y;
@@ -84,6 +90,16 @@ namespace ChessClient.UI
 
             string id = _label.textInfo.linkInfo[link].GetLinkID();
             if (MoveListText.TryReadLinkId(id, out int ply, out bool inSideLine)) MoveClicked?.Invoke(ply, inSideLine);
+        }
+
+        // Without a mark, the list belongs at the top. A little less than a whole line also counts.
+        private bool IsMarkInSight()
+        {
+            float scrolled = _label.rectTransform.anchoredPosition.y;
+            if (!_mark.gameObject.activeSelf) return scrolled <= _label.fontSize;
+
+            float middle = -_mark.anchoredPosition.y;
+            return middle >= scrolled && middle <= scrolled + _scroll.viewport.rect.height;
         }
 
         private void SetText(string text)

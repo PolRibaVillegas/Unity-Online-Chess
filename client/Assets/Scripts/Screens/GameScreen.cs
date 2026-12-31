@@ -18,7 +18,8 @@ namespace ChessClient.Screens
     /// decides it, the draw offers and the dialogs for resigning and for the end of the game. After
     /// the match, "View board" starts the replay of its moves, where other moves can be tried. Opened
     /// as the analysis board, both sides are moved freely, without clocks. Opened for a finished match
-    /// from the list, it is only the replay.
+    /// from the list, it is only the replay. Opened to watch a match of other players, it follows that match
+    /// and goes through its moves; other moves can be tried once it is over.
     /// It also keeps the camera framed.
     /// </summary>
     public sealed class GameScreen : MonoBehaviour
@@ -58,8 +59,17 @@ namespace ChessClient.Screens
         private Button _drawButton;
         private TextMeshProUGUI _drawButtonLabel;
         private GameObject _offerBox;
-        private TextMeshProUGUI _opponentAway;
-        private RectTransform _opponentAwayBox;
+        // Also while watching a match.
+        private TextMeshProUGUI _awayText;
+        private RectTransform _awayBox;
+        private ViewerCount _viewers;
+
+        // Only while watching a match.
+        private WatchedGame _watched;
+        private Button _stopButton;
+        private Button _liveButton;
+        private int _watchedMoves;
+        private bool _watchEndShown;
 
         // Shown while the connection is being restored.
         private RectTransform _reconnectOverlay;
@@ -98,8 +108,15 @@ namespace ChessClient.Screens
                 match = app.Online.Match;
             }
 
+            bool watches = match == null && app.WatchRequested;
+            if (watches && app.Watched.Line == null)
+            {
+                app.GoToMain();
+                return;
+            }
+
             // For a match, this only gives the board its size; the position comes from the server.
-            _game = match == null && app.SavedGameRequested == null ? CreateGame() : GameState.NewGame();
+            _game = match == null && !watches && app.SavedGameRequested == null ? CreateGame() : GameState.NewGame();
             _firstMoveNumber = _game.FullmoveNumber;
 
             HiveBackground.CreateBehindBoard(_camera);
@@ -110,6 +127,7 @@ namespace ChessClient.Screens
             _topBar = new PlayerBar(_canvas, _game.Board.Width);
             _bottomBar = new PlayerBar(_canvas, _game.Board.Width);
             if (match != null) StartOnlineMatch(app, match);
+            else if (watches) StartWatching(app);
             else if (app.SavedGameRequested != null) StartSavedGame(app, app.SavedGameRequested);
             else if (app.AnalysisRequested) StartAnalysis();
             else StartLocalGame();
@@ -185,6 +203,98 @@ namespace ChessClient.Screens
             });
         }
 
+        private void StartWatching(AppFlow app)
+        {
+            _watched = app.Watched;
+            _line = _watched.Line;
+            _whiteName = _watched.White.Name + " (Elo " + _watched.White.Elo + ")";
+            _blackName = _watched.Black.Name + " (Elo " + _watched.Black.Elo + ")";
+
+            _hud = new GameHud(_canvas);
+            _awayBox = CreateAwayBox();
+            _viewers = new ViewerCount(_canvas);
+            // During the match, only its own moves are shown.
+            _controller = new GameController(
+                () => _line.Position, () => _watched.Phase == WatchPhase.Over, move => _line.TryMove(move),
+                _boardView, new PromotionPicker(_canvas));
+
+            _stopButton = MoveExplorer.CreateButton(_canvas, WatchTexts.Stop, -30f, app.StopWatching);
+            MoveExplorer.CreateButton(_canvas, "Flip board", -120f, () =>
+            {
+                FlipBoard(_line.Position);
+                ShowWatchedDetails();
+            });
+            // Side lines only exist after the match, so this and "Back to game" are never there together.
+            _liveButton = MoveExplorer.CreateButton(_canvas, WatchTexts.BackToLive, -210f, () =>
+            {
+                _line.GoToMainLine(_line.MainLine.Count);
+                _explorer.Show();
+            });
+            _explorer = new MoveExplorer(_canvas, _line, _controller, _hud, "Back to game", -210f, ShowWatchedPosition);
+
+            _watchedMoves = _line.MainLine.Count;
+            _watched.Changed += RefreshWatched;
+            RefreshWatched();
+        }
+
+        private void ShowWatchedPosition()
+        {
+            ShowPlayers(_line.Position);
+            ShowWatchedDetails();
+        }
+
+        private void RefreshWatched()
+        {
+            // None: this screen is about to be left. The button can be gone while the game is closing.
+            if (_watched.Phase == WatchPhase.None || _stopButton == null) return;
+
+            bool ends = _watched.Phase == WatchPhase.Over && !_watchEndShown;
+            if (_watchedMoves != _line.MainLine.Count)
+            {
+                _watchedMoves = _line.MainLine.Count;
+                _explorer.ShowExtended();
+            }
+
+            _viewers.Show(_watched.Viewers);
+            ShowWatchedDetails();
+            if (!ends) return;
+
+            _watchEndShown = true;
+            _stopButton.GetComponentInChildren<TextMeshProUGUI>().text = OnlineGameTexts.BackToMenu;
+            // A checkmate already has its own sound, if the viewer saw it.
+            if (_watched.Reason != GameOverReasons.Checkmate || !_watched.IsAtNewest)
+                _boardView.WhenSettled(() => GameSounds.Play(GameSounds.GameEnd));
+        }
+
+        // Everything that also changes with the time, so it is called every frame too.
+        private void ShowWatchedDetails()
+        {
+            _liveButton.gameObject.SetActive(_watched.Phase == WatchPhase.Watching && !_watched.IsAtNewest);
+
+            if (_line.IsInSideLine)
+            {
+                _hud.ShowStatus(_line.Position, "Side line");
+            }
+            else
+            {
+                NetworkClient network = AppFlow.Instance.Network;
+                _hud.ShowText(WatchTexts.Status(_watched, OnlineGameTexts.ReconnectingDetail(
+                    network.State, network.Retry, network.SecondsUntilRetry)));
+            }
+
+            PlayerColor? running = _watched.RunningClock;
+            string grace = running.HasValue
+                ? OnlineGameTexts.Grace(_watched.GraceSecondsLeft(running.Value))
+                : null;
+            _hud.ShowClocks(
+                _watched.SecondsLeft(PlayerColor.White), _watched.SecondsLeft(PlayerColor.Black),
+                running, _boardView.Orientation, grace);
+
+            string away = WatchTexts.Away(_watched);
+            _awayBox.gameObject.SetActive(away != null);
+            if (away != null) _awayText.text = away;
+        }
+
         // A side line needs a move of the main line to replace, so there is none without a main line.
         private bool HasMoves() => _line.MainLine.Count > 0;
 
@@ -219,7 +329,8 @@ namespace ChessClient.Screens
             _hud = new GameHud(_canvas);
             // Made before any dialog is opened, so the dialogs cover it.
             _offerBox = CreateOfferBox();
-            _opponentAwayBox = CreateOpponentAwayBox();
+            _awayBox = CreateAwayBox();
+            _viewers = new ViewerCount(_canvas);
             _picker = new PromotionPicker(_canvas);
             _controller = new GameController(
                 () => ShownPosition, () => _line != null || _online.CanMove,
@@ -235,6 +346,7 @@ namespace ChessClient.Screens
         private void OnDestroy()
         {
             if (_online != null) _online.Changed -= RefreshOnline;
+            if (_watched != null) _watched.Changed -= RefreshWatched;
         }
 
         private void RefreshOnline()
@@ -259,6 +371,7 @@ namespace ChessClient.Screens
             _drawButton.interactable = _online.CanOfferDraw;
             _drawButtonLabel.text = OnlineGameTexts.DrawButton(_online);
             _offerBox.SetActive(_online.CanAnswerDraw);
+            _viewers.Show(_online.Viewers);
             if (_confirmDialog != null && !_confirmAllowed()) CloseConfirmDialog();
 
             if (_online.IsReconnecting && _reconnectOverlay == null) OpenReconnectOverlay();
@@ -307,12 +420,12 @@ namespace ChessClient.Screens
         private void ShowConnectionDetails()
         {
             string away = OnlineGameTexts.OpponentAway(_online.OpponentReturnSecondsLeft);
-            _opponentAwayBox.gameObject.SetActive(away != null);
+            _awayBox.gameObject.SetActive(away != null);
             if (away != null)
             {
-                _opponentAway.text = away;
+                _awayText.text = away;
                 // Above the draw offer box when both are shown (it is 290 high, 30 from the bottom).
-                _opponentAwayBox.anchoredPosition =
+                _awayBox.anchoredPosition =
                     new Vector2(30f, _offerBox.activeSelf ? 330f : 30f);
             }
 
@@ -373,15 +486,15 @@ namespace ChessClient.Screens
         }
 
         // In the bottom-left corner, which is free unless the opponent offers a draw.
-        private RectTransform CreateOpponentAwayBox()
+        private RectTransform CreateAwayBox()
         {
             Image box = UiFactory.CreateFrame(
-                _canvas, "Opponent away", Vector2.zero, new Vector2(30f, 30f), new Vector2(360f, 130f));
+                _canvas, "Player away", Vector2.zero, new Vector2(30f, 30f), new Vector2(360f, 130f));
 
             var rect = (RectTransform)box.transform;
-            _opponentAway = UiFactory.CreateLabel(
+            _awayText = UiFactory.CreateLabel(
                 rect, "", 32f, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(340f, 120f));
-            _opponentAway.color = Theme.Accent;
+            _awayText.color = Theme.Accent;
 
             box.gameObject.SetActive(false);
             return rect;
@@ -503,6 +616,16 @@ namespace ChessClient.Screens
                 if (_online.Phase == OnlineGamePhase.Playing)
                     CheckLowTime(_online.MyColor, _online.SecondsLeft(_online.MyColor));
 
+                return;
+            }
+
+            if (_watched != null)
+            {
+                // The scene may still be running after the match was left.
+                if (_watched.Phase == WatchPhase.None || _stopButton == null) return;
+
+                ShowWatchedDetails();
+                _explorer.ReadKeys();
                 return;
             }
 

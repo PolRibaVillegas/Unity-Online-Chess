@@ -54,12 +54,20 @@ namespace ChessClient.Screens
         }
 
         /// <summary>Shows the position of the line. Call it after changing the line from outside.</summary>
-        public void Show()
+        public void Show() => Show(false);
+
+        /// <summary>
+        /// Shows the line after a move was added to it that the player did not ask for. The list of moves is not
+        /// scrolled if the player is reading another part of it.
+        /// </summary>
+        public void ShowExtended() => Show(true);
+
+        private void Show(bool keepsPlace)
         {
             // The arrow keys also work while a piece is dragged or a promotion is chosen.
             _controller.CancelMove();
             _controller.Refresh();
-            _hud.ShowReplay(_line);
+            _hud.ShowReplay(_line, keepsPlace);
             _controls.Refresh();
             _leaveSideLine.gameObject.SetActive(_line.IsInSideLine);
             _shown();

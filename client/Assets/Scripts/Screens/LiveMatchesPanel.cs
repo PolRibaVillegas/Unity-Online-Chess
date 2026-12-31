@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Chess.Protocol.Messages;
 using ChessClient.App;
 using ChessClient.Net;
@@ -10,11 +11,14 @@ namespace ChessClient.Screens
 {
     /// <summary>
     /// The best matches being played now, above the boards of the main menu. It has no background of
-    /// its own. While the menu is open, the server is asked again every few seconds.
+    /// its own. While the menu is open, the server is asked again every few seconds. A click on a match
+    /// opens it to watch it, except during a search.
     /// </summary>
     public sealed class LiveMatchesPanel : MonoBehaviour
     {
         private const float SecondsBetweenRequests = 5f;
+        // The server's list can be a second old.
+        private const float SecondsAfterRefusal = 1.2f;
 
         private const float Right = 40f;
         // From the middle of the screen. With five rows, it ends just above the boards.
@@ -31,8 +35,23 @@ namespace ChessClient.Screens
 
         private NetworkClient _network;
         private ServerQuery<LiveMatchesPayload> _query;
-        private RectTransform _content;
+        private MatchmakingClient _matchmaking;
+        private WatchedGame _watched;
+        private RectTransform _panel;
+        private TextMeshProUGUI _message;
+        // They stay when the list is refreshed, so that a click is not lost.
+        private readonly List<Row> _rows = new List<Row>();
         private float _nextRequest;
+
+        private sealed class Row
+        {
+            public Button Button;
+            public TextMeshProUGUI Players;
+            public TextMeshProUGUI Move;
+            public string MatchId;
+            // The match of the row when the mouse went down on it. The list can be refreshed before the click.
+            public string PressedId;
+        }
 
         public static void Create(RectTransform canvas) =>
             canvas.gameObject.AddComponent<LiveMatchesPanel>().Build(canvas);
@@ -48,14 +67,20 @@ namespace ChessClient.Screens
 
             UiFactory.CreateLabel(
                 panel, LiveMatchesTexts.Title, 44f, Top, Vector2.zero, new Vector2(Width, TitleHeight));
-            _content = (RectTransform)new GameObject("Content", typeof(RectTransform)).transform;
-            UiFactory.Stretch(_content, panel, Vector2.zero);
+            _message = UiFactory.CreateLabel(
+                panel, "", 32f, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(Width, 120f));
+            _panel = panel;
 
-            // Both outlive this screen, so OnDestroy removes the handlers.
+            // These outlive this screen, so OnDestroy removes the handlers.
             _network = AppFlow.Instance.Network;
             _query = AppFlow.Instance.LiveMatches;
             _query.Changed += Refresh;
             _network.StateChanged += OnStateChanged;
+            _matchmaking = AppFlow.Instance.Matchmaking;
+            _matchmaking.Changed += Refresh;
+            _watched = AppFlow.Instance.Watched;
+            _watched.Changed += Refresh;
+            _watched.Refused += OnRefused;
             Load();
         }
 
@@ -63,6 +88,11 @@ namespace ChessClient.Screens
         {
             if (_query != null) _query.Changed -= Refresh;
             if (_network != null) _network.StateChanged -= OnStateChanged;
+            if (_matchmaking != null) _matchmaking.Changed -= Refresh;
+            if (_watched == null) return;
+
+            _watched.Changed -= Refresh;
+            _watched.Refused -= OnRefused;
         }
 
         private void Update()
@@ -84,6 +114,9 @@ namespace ChessClient.Screens
             else Refresh();
         }
 
+        // The match is probably over, so the list is old.
+        private void OnRefused(string code) => _nextRequest = Time.realtimeSinceStartup + SecondsAfterRefusal;
+
         // Drops the rows, which may be from long ago.
         private void Load()
         {
@@ -94,39 +127,48 @@ namespace ChessClient.Screens
         private void Refresh()
         {
             // It can already be gone while the game is closing.
-            if (_content == null) return;
-
-            foreach (Transform child in _content) Destroy(child.gameObject);
+            if (_message == null) return;
 
             string message = LiveMatchesTexts.Message(
                 AppFlow.Instance.HasLogin, _network.State == ConnectionState.Connected, _query.State, _query.Result);
-            if (message != null)
+            _message.text = message ?? "";
+
+            int count = message == null ? _query.Result.Matches.Length : 0;
+            bool canWatch = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy
+                && _watched.Phase == WatchPhase.None;
+            while (_rows.Count < count) _rows.Add(CreateRow(TitleHeight + _rows.Count * RowDistance));
+            for (int i = 0; i < _rows.Count; i++)
             {
-                UiFactory.CreateLabel(
-                    _content, message, 32f, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(Width, 120f));
-                return;
+                Row row = _rows[i];
+                row.Button.gameObject.SetActive(i < count);
+                row.Button.interactable = canWatch;
+                if (i >= count) continue;
+
+                LiveMatchPayload match = _query.Result.Matches[i];
+                row.MatchId = match.MatchId;
+                row.Players.text = LiveMatchesTexts.Players(match);
+                row.Move.text = LiveMatchesTexts.Move(match);
             }
-
-            LiveMatchPayload[] matches = _query.Result.Matches;
-            for (int i = 0; i < matches.Length; i++) AddRow(matches[i], TitleHeight + i * RowDistance);
         }
 
-        private void AddRow(LiveMatchPayload match, float top)
+        private Row CreateRow(float top)
         {
-            Image row = UiFactory.CreateLongHexagon(
-                _content, "Match", Top, new Vector2(0f, -top), new Vector2(Width, RowHeight));
-            row.color = Theme.Row;
-            var rect = (RectTransform)row.transform;
-
-            AddText(rect, LiveMatchesTexts.Players(match), 28f, 28f, 398f, TextAlignmentOptions.MidlineLeft);
-            AddText(rect, LiveMatchesTexts.Move(match), 22f, 432f, 100f, TextAlignmentOptions.MidlineRight);
+            var row = new Row();
+            row.Button = UiFactory.CreateRowButton(
+                _panel, "Match", Top, new Vector2(0f, -top), new Vector2(Width, RowHeight),
+                () => _watched.Watch(row.PressedId ?? row.MatchId));
+            PressStart.Add(row.Button, () => row.PressedId = row.MatchId);
+            var rect = (RectTransform)row.Button.transform;
+            row.Players = AddText(rect, 28f, 28f, 398f, TextAlignmentOptions.MidlineLeft);
+            row.Move = AddText(rect, 22f, 432f, 100f, TextAlignmentOptions.MidlineRight);
+            return row;
         }
 
-        private static void AddText(
-            RectTransform row, string text, float size, float x, float width, TextAlignmentOptions alignment)
+        private static TextMeshProUGUI AddText(
+            RectTransform row, float size, float x, float width, TextAlignmentOptions alignment)
         {
             TextMeshProUGUI label = UiFactory.CreateLabel(
-                row, text, size, new Vector2(0f, 0.5f), new Vector2(x, 0f), new Vector2(width, RowHeight));
+                row, "", size, new Vector2(0f, 0.5f), new Vector2(x, 0f), new Vector2(width, RowHeight));
             label.alignment = alignment;
             // A name is shown as it is, never read as formatting.
             label.richText = false;
@@ -134,6 +176,7 @@ namespace ChessClient.Screens
             UiFactory.ShrinkToFit(label, 13f);
             // Two names of the widest letters do not fit at any readable size.
             label.overflowMode = TextOverflowModes.Ellipsis;
+            return label;
         }
     }
 }

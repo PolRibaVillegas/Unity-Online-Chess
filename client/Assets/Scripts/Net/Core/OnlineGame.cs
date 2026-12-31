@@ -57,8 +57,7 @@ namespace ChessClient.Net
         // How many moves the player had made at their last draw offer.
         private int? _movesAtOffer;
 
-        private ClocksPayload _clocks;
-        private double _clocksReceived;
+        private readonly MatchClocks _clocks;
 
         private bool _connected = true;
 
@@ -79,6 +78,7 @@ namespace ChessClient.Net
             _send = send ?? throw new ArgumentNullException(nameof(send));
             _reportProblem = reportProblem ?? throw new ArgumentNullException(nameof(reportProblem));
             _seconds = seconds ?? throw new ArgumentNullException(nameof(seconds));
+            _clocks = new MatchClocks(seconds);
 
             _subscriptions.Add(router.On<MatchStatePayload>(MessageTypes.MatchState, OnState));
             _subscriptions.Add(router.On<MoveAppliedPayload>(MessageTypes.MoveApplied, OnMoveApplied));
@@ -90,6 +90,7 @@ namespace ChessClient.Net
                 MessageTypes.OpponentDisconnected, OnOpponentDisconnected));
             _subscriptions.Add(router.On<OpponentReconnectedPayload>(
                 MessageTypes.OpponentReconnected, OnOpponentReconnected));
+            _subscriptions.Add(router.On<ViewersPayload>(MessageTypes.Viewers, OnViewers));
             _subscriptions.Add(router.On<ErrorPayload>(MessageTypes.Error, OnError));
         }
 
@@ -135,6 +136,9 @@ namespace ChessClient.Net
             _opponentAwayMs == null
                 ? (double?)null
                 : Math.Max(0, _opponentAwayMs.Value / 1000.0 - (_seconds() - _opponentAwayReceived));
+
+        /// <summary>How many are watching the match. 0 while the connection is down and after the game.</summary>
+        public int Viewers { get; private set; }
 
         /// <summary>True after the server refused the player's move, until the next one.</summary>
         public bool WasMoveRejected { get; private set; }
@@ -207,18 +211,12 @@ namespace ChessClient.Net
         /// <summary>
         /// Main time left. It stops at 0, where the client waits: only the server declares a timeout.
         /// </summary>
-        public double SecondsLeft(PlayerColor color)
-        {
-            if (_clocks == null) return Match == null ? 0 : Match.InitialSeconds;
-
-            PlayerClockPayload clock = ClockOf(color);
-            double overGrace = Math.Max(0, ElapsedFor(color) - clock.GraceMsLeft / 1000.0);
-            return Math.Max(0, clock.MsLeft / 1000.0 - overGrace);
-        }
+        public double SecondsLeft(PlayerColor color) =>
+            _clocks.IsSet ? _clocks.SecondsLeft(color, RunningClock) : Match == null ? 0 : Match.InitialSeconds;
 
         /// <summary>First-move grace left; 0 when there is none or before the first "match_state".</summary>
         public double GraceSecondsLeft(PlayerColor color) =>
-            _clocks == null ? 0 : Math.Max(0, ClockOf(color).GraceMsLeft / 1000.0 - ElapsedFor(color));
+            _clocks.IsSet ? _clocks.GraceSecondsLeft(color, RunningClock) : 0;
 
         /// <summary>Starts following a new match. Call it before its "match_state" is dispatched.</summary>
         public void Begin(MatchInfo match)
@@ -248,6 +246,8 @@ namespace ChessClient.Net
             if (_pendingMove != null) RestoreConfirmedPosition();
             ForgetRequests();
             _syncing = false;
+            // The server tells the number again if there are any after the player returns.
+            Viewers = 0;
             IsReconnecting = true;
             Changed?.Invoke();
         }
@@ -317,12 +317,12 @@ namespace ChessClient.Net
         /// say what they showed at some move.
         /// </summary>
         public ReplayClocks CreateReplayClocks() =>
-            Phase != OnlineGamePhase.Over || Position == null || _clocks == null
+            Phase != OnlineGamePhase.Over || Position == null || !_clocks.IsSet
                 || _moves.Any(move => move.MsLeft == null)
                 ? null
                 : new ReplayClocks(
                     _startSide, Match.InitialSeconds, _moves.Select(move => move.MsLeft.Value),
-                    _clocks.White.MsLeft, _clocks.Black.MsLeft);
+                    _clocks.MsLeft(PlayerColor.White), _clocks.MsLeft(PlayerColor.Black));
 
         /// <summary>Stops listening to the router.</summary>
         public void Dispose()
@@ -352,7 +352,8 @@ namespace ChessClient.Net
             _moves.Clear();
             _startFen = null;
             _startSide = PlayerColor.White;
-            _clocks = null;
+            _clocks.Clear();
+            Viewers = 0;
             _syncing = false;
             _drawOfferBy = null;
             _movesAtOffer = null;
@@ -410,7 +411,7 @@ namespace ChessClient.Net
             _syncing = false;
             WasDrawDeclined = false;
             _drawOfferBy = ColorOf(state.DrawOfferBy);
-            SetClocks(state.Clocks);
+            _clocks.Set(state.Clocks);
             Phase = OnlineGamePhase.Playing;
             Changed?.Invoke();
         }
@@ -453,7 +454,7 @@ namespace ChessClient.Net
             if (!confirmsMine) WasDrawDeclined = cancelsOffer && _drawOfferBy == MyColor;
             if (cancelsOffer) _drawOfferBy = null;
 
-            SetClocks(applied.Clocks);
+            _clocks.Set(applied.Clocks);
             Changed?.Invoke();
         }
 
@@ -492,7 +493,8 @@ namespace ChessClient.Net
             IsReconnecting = false;
             _opponentAwayMs = null;
             _drawOfferBy = null;
-            SetClocks(over.Clocks);
+            Viewers = 0;
+            _clocks.Set(over.Clocks);
             Result = over.Result;
             Reason = over.Reason;
             MyElo = EloOfReceiver(over);
@@ -533,6 +535,14 @@ namespace ChessClient.Net
             if (!IsLive(back.MatchId)) return;
 
             SetOpponentAway(null);
+            Changed?.Invoke();
+        }
+
+        private void OnViewers(ViewersPayload viewers, MessageEnvelope envelope)
+        {
+            if (!IsLive(viewers.MatchId)) return;
+
+            Viewers = Math.Max(0, viewers.Count);
             Changed?.Invoke();
         }
 
@@ -619,14 +629,24 @@ namespace ChessClient.Net
         }
 
         // Applies a move as the server names it: the promotion must match exactly.
-        private static bool Apply(GameState game, string from, string to, string promotion)
+        private static bool Apply(GameState game, string from, string to, string promotion) =>
+            TryFindMove(game, from, to, promotion, out Move move) && game.TryApply(move);
+
+        /// <summary>
+        /// Finds the legal move that the server names, without playing it: the promotion must match exactly.
+        /// False if there is none.
+        /// </summary>
+        public static bool TryFindMove(GameState game, string from, string to, string promotion, out Move move)
         {
+            move = default;
             if (!Square.TryParse(from, out Square origin) || !Square.TryParse(to, out Square target)) return false;
 
             foreach (Move legal in game.LegalMoves())
             {
-                if (legal.From == origin && legal.To == target && legal.Promotion?.Id == promotion)
-                    return game.TryApply(legal);
+                if (legal.From != origin || legal.To != target || legal.Promotion?.Id != promotion) continue;
+
+                move = legal;
+                return true;
             }
 
             return false;
@@ -638,20 +658,6 @@ namespace ChessClient.Net
             int first = _startSide == MyColor ? 1 : 0;
             return (_moves.Count + first) / 2;
         }
-
-        private void SetClocks(ClocksPayload clocks)
-        {
-            if (clocks?.White == null || clocks.Black == null) return;
-
-            _clocks = clocks;
-            _clocksReceived = _seconds();
-        }
-
-        private PlayerClockPayload ClockOf(PlayerColor color) =>
-            color == PlayerColor.White ? _clocks.White : _clocks.Black;
-
-        private double ElapsedFor(PlayerColor color) =>
-            RunningClock == color ? Math.Max(0, _seconds() - _clocksReceived) : 0;
 
         private static PlayerColor? ColorOf(string color)
         {

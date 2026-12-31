@@ -20,5 +20,9 @@ public class PieceImageTests
         Assert.Empty(missing);
     }
 
+    [Fact]
+    public void TheViewers_HaveAnIcon() => Assert.True(File.Exists(Path.Combine(
+        Path.GetDirectoryName(ThisFile())!, "..", "..", "client", "Assets", "Resources", "Sprites", "Icons", "eye.png")));
+
     private static string ThisFile([CallerFilePath] string path = "") => path;
 }

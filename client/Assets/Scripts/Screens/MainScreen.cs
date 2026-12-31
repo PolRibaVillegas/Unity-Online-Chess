@@ -21,6 +21,7 @@ namespace ChessClient.Screens
         private const float TextWidth = 610f;
 
         private MatchmakingClient _matchmaking;
+        private WatchedGame _watched;
         private LastGame _lastGame;
         private TextMeshProUGUI _who;
         private TextMeshProUGUI _status;
@@ -81,6 +82,8 @@ namespace ChessClient.Screens
             _matchmaking = AppFlow.Instance.Matchmaking;
             _matchmaking.Changed += Refresh;
             _matchmaking.MatchEnded += OnMatchEnded;
+            _watched = AppFlow.Instance.Watched;
+            _watched.Changed += Refresh;
             _lastGame = AppFlow.Instance.LastGame;
             _lastGame.Changed += ShowLastGame;
             AppFlow.Instance.SessionUpdated += ShowPlayer;
@@ -161,6 +164,7 @@ namespace ChessClient.Screens
                 _matchmaking.MatchEnded -= OnMatchEnded;
             }
 
+            if (_watched != null) _watched.Changed -= Refresh;
             if (_lastGame != null) _lastGame.Changed -= ShowLastGame;
 
             if (AppFlow.Instance != null)
@@ -223,10 +227,12 @@ namespace ChessClient.Screens
             _wasSearching = searching;
 
             _mainButtonLabel.text = MatchmakingTexts.ButtonLabel(_matchmaking.State);
-            _mainButton.interactable = _matchmaking.CanSearch || _matchmaking.CanCancel;
+            // A match that was clicked opens in a moment, so nothing else may start.
+            bool opening = _watched.Phase != WatchPhase.None;
+            _mainButton.interactable = !opening && (_matchmaking.CanSearch || _matchmaking.CanCancel);
 
             // They change the scene, which must not happen under a search or a match.
-            bool free = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy;
+            bool free = _matchmaking.State == MatchmakingState.Idle && !_matchmaking.IsBusy && !opening;
             _localButton.interactable = free;
             _analysisButton.interactable = free;
             _myGamesButton.interactable = free && (_matchmaking.IsConnected || _lastGame.Exists);

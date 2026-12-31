@@ -21,6 +21,10 @@ namespace ChessClient.Net
         private readonly List<MoveRecord> _main = new List<MoveRecord>();
         private readonly List<MoveRecord> _side = new List<MoveRecord>();
 
+        // The position at the end of the main line, never the same object as Position. Only made to extend
+        // the line, and null when it is not known: playing all the moves again for each new one is slow.
+        private GameState _end;
+
         /// <param name="variant">Null for standard chess.</param>
         /// <param name="startFen">Null for the start position of the variant.</param>
         /// <param name="moves">The main line, or null if it is empty. The line starts at its end.</param>
@@ -146,6 +150,7 @@ namespace ChessClient.Net
             if (_extendsMain && ply == _main.Count)
             {
                 _main.Add(record);
+                _end = null;
                 return true;
             }
 
@@ -159,6 +164,29 @@ namespace ChessClient.Net
         }
 
         /// <summary>
+        /// Adds a move at the end of the main line, as a match that is being played goes on. The position
+        /// follows it only if it is at that end. Returns false, changing nothing, if it is not legal there.
+        /// </summary>
+        public bool TryExtend(Move move)
+        {
+            if (_end == null)
+            {
+                _end = GameState.FromFen(_startFen, _variant);
+                foreach (MoveRecord played in _main) _end.TryApply(played.Move);
+            }
+
+            if (!_end.TryApply(move, out MoveRecord record)) return false;
+
+            bool follows = !IsInSideLine && Ply == _main.Count;
+            _main.Add(record);
+            if (!follows) return true;
+
+            Position.TryApply(move);
+            Ply++;
+            return true;
+        }
+
+        /// <summary>
         /// Removes all the moves and goes to the start position. Only for a line that grows with its
         /// moves: the one of a finished game never changes.
         /// </summary>
@@ -167,6 +195,7 @@ namespace ChessClient.Net
             if (!_extendsMain) throw new InvalidOperationException("The moves of a finished game cannot be removed.");
 
             _main.Clear();
+            _end = null;
             _side.Clear();
             GoTo(0, false);
         }

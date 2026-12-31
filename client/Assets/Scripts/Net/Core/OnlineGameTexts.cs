@@ -135,9 +135,11 @@ namespace ChessClient.Net
         {
             if (elo == null) return NotRated;
 
-            int change = elo.After - elo.Before;
-            return "Elo " + elo.After + " (" + (change < 0 ? "-" : "+") + Math.Abs(change) + ")";
+            return "Elo " + elo.After + " (" + Signed(elo.After - elo.Before) + ")";
         }
+
+        /// <summary>Such as "+16" or "-16".</summary>
+        public static string Signed(int change) => (change < 0 ? "-" : "+") + Math.Abs(change);
 
         /// <summary>Why the game ended. Empty for a reason this client does not know.</summary>
         public static string Reason(string reason)

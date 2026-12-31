@@ -212,6 +212,7 @@ The version shown in the corner of the login and main screens is **Edit > Projec
   ```
 
 - **Icon:** `client/Assets/Icon/GameIcon.png`, drawn by `tools/art/Draw-Icon.ps1` and chosen in **Edit > Project Settings > Player > Default Icon**. The choice is saved in `ProjectSettings.asset`, so commit it before a build.
+- **Viewers icon:** `client/Assets/Resources/Sprites/Icons/eye.png`, drawn in white by `tools/art/Draw-Eye.ps1`. `ViewerCount` gives it its color.
 - **Player bars:** above and below the board (`PlayerBar`), with the pieces each player has more of and the lead in points. `MaterialBalance` compares what is on the board, so a promoted pawn counts as its new piece. A new piece type needs its points there.
 - **Font:** Oxanium, by the Oxanium Project Authors, under the SIL Open Font License. It is in `client/Assets/Resources/Fonts/` with its license, which also goes in the zip for the players. `GameFont` chooses it for every text.
 - **Buttons:** long hexagons, all made by `UiFactory.CreateButton`.

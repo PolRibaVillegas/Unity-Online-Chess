@@ -382,6 +382,7 @@ Step 4 changes the code that runs live matches, so it gets a separate review bef
 - **Your last game is kept on the PC,** to show and replay it offline. The server's data replaces it after connecting, and logging out deletes it.
 - **Live matches** go above the two boards. Each row has the players, their Elo and the move number, but no clocks: the list is refreshed every 5 seconds, so they would always be wrong. Without a connection the rows are hidden, because the matches may be over.
 - **Watching:** a viewer sees the board, names, Elo, clocks, moves and disconnections, but not draw offers. At the end, they see the result and both Elo changes. A match has at most 50 viewers, and their number is told at most once per second. You cannot watch while searching or playing.
+- **The viewer's screen:** opened by clicking a live match, from White's side. The viewer can go back through the moves while the match goes on, and "Back to live" returns to the newest one. Other moves can be tried only after the end. After a lost connection, it goes on watching by itself. An eye with the number of viewers is under the buttons, for the players too, and is hidden while nobody watches.
 
 **Rules**
 - Emails are never sent to other players: only usernames and Elo.

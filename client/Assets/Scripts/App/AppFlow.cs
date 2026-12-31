@@ -66,6 +66,9 @@ namespace ChessClient.App
         /// <summary>The game of the online match. It stays across scene changes.</summary>
         public OnlineGame Online { get; private set; }
 
+        /// <summary>The match of other players that is being watched. It stays across scene changes.</summary>
+        public WatchedGame Watched { get; private set; }
+
         /// <summary>The leaderboard, as last loaded. It stays across scene changes.</summary>
         public ServerQuery<LeaderboardPayload> Leaderboard { get; private set; }
 
@@ -95,6 +98,9 @@ namespace ChessClient.App
 
         /// <summary>True if the Game scene must open as the analysis board. An online match goes first.</summary>
         public bool AnalysisRequested { get; private set; }
+
+        /// <summary>True if the Game scene must show <see cref="Watched"/>. An online match goes first.</summary>
+        public bool WatchRequested { get; private set; }
 
         /// <summary>Raised when the username or Elo of the current session is updated.</summary>
         public event Action SessionUpdated;
@@ -170,6 +176,10 @@ namespace ChessClient.App
                 Instance.Network.Messages, Instance.Network.Send,
                 problem => Debug.LogWarning("[Game] " + problem), () => Time.realtimeSinceStartupAsDouble);
 
+            Instance.Watched = new WatchedGame(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Watch] " + problem), () => Time.realtimeSinceStartupAsDouble);
+
             Instance.Leaderboard = new ServerQuery<LeaderboardPayload>(
                 Instance.Network.Messages, Instance.Network.Send,
                 problem => Debug.LogWarning("[Leaderboard] " + problem),
@@ -199,6 +209,7 @@ namespace ChessClient.App
             // Matchmaking comes first, so that it has changed before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Online.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.Watched.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Leaderboard.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.LiveMatches.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.MyGames.OnConnectionStateChanged;
@@ -212,9 +223,11 @@ namespace ChessClient.App
             Instance.Matchmaking.MatchEnded += Instance.OnMatchEnded;
             Instance.Matchmaking.MissedResult += Instance.OnMissedResult;
             Instance.Matchmaking.EloChanged += Instance.OnEloChanged;
-            // During a match, a lost connection is retried quickly and without a limit.
-            Instance.Matchmaking.Changed += () =>
-                Instance.Network.KeepReconnecting = Instance.Matchmaking.WantsToKeepReconnecting;
+            Instance.Watched.Started += Instance.OnWatchStarted;
+            Instance.Watched.Refused += Instance.OnWatchRefused;
+            // During a match, also a watched one, a lost connection is retried quickly and without a limit.
+            Instance.Matchmaking.Changed += Instance.ChooseReconnecting;
+            Instance.Watched.Changed += Instance.ChooseReconnecting;
             Instance.Network.Messages.On<AuthOkPayload>(MessageTypes.AuthOk, Instance.OnAuthenticated);
         }
 
@@ -289,6 +302,29 @@ namespace ChessClient.App
             GoToMain();
         }
 
+        /// <summary>Leaves the match that is being watched, and opens the main screen.</summary>
+        public void StopWatching()
+        {
+            Watched.Stop();
+            GoToMain();
+        }
+
+        private void ChooseReconnecting() =>
+            Network.KeepReconnecting =
+                Matchmaking.WantsToKeepReconnecting || Watched.Phase == WatchPhase.Watching;
+
+        private void OnWatchStarted()
+        {
+            OpenGameScene(false, null);
+            WatchRequested = true;
+        }
+
+        private void OnWatchRefused(string code)
+        {
+            _matchNotice = WatchTexts.Refused(code);
+            MatchNoticeChanged?.Invoke();
+        }
+
         // Both players go to the Game scene as soon as they are paired, or given back their match.
         private void OnMatchFound(MatchInfo match)
         {
@@ -299,6 +335,9 @@ namespace ChessClient.App
             _matchNotice = null;
             _mainPending = false;
             _myGamesPending = false;
+            // Nobody can play and watch at once.
+            Watched.Stop();
+            WatchRequested = false;
             OnlineGameRequested = true;
             SceneManager.LoadScene(SceneNames.Game);
         }
@@ -410,6 +449,7 @@ namespace ChessClient.App
         {
             Matchmaking?.Dispose();
             Online?.Dispose();
+            Watched?.Dispose();
             Leaderboard?.Dispose();
             LiveMatches?.Dispose();
             MyGames?.Dispose();
@@ -439,6 +479,7 @@ namespace ChessClient.App
 
             // A finished game is still held after "game_over"; the next user must not see it.
             Online.Clear();
+            Watched.Stop();
 
             // Disconnecting ends a match, which sets this notice. Nobody will read it.
             _matchNotice = null;
@@ -465,12 +506,14 @@ namespace ChessClient.App
         {
             _myGamesPending = false;
             OnlineGameRequested = false;
+            WatchRequested = false;
             SceneManager.LoadScene(SceneNames.Login);
         }
 
         public void GoToMain()
         {
             OnlineGameRequested = false;
+            WatchRequested = false;
             SceneManager.LoadScene(SceneNames.Main);
         }
 
@@ -505,6 +548,7 @@ namespace ChessClient.App
         private void OpenGameScene(bool analysis, SavedGame saved)
         {
             OnlineGameRequested = false;
+            WatchRequested = false;
             AnalysisRequested = analysis;
             SavedGameRequested = saved;
             SceneManager.LoadScene(SceneNames.Game);

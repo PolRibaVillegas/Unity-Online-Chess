@@ -172,6 +172,7 @@ namespace ChessClient.UI
             colors.highlightedColor = new Color(1f, 1f, 1f, 0.65f);
             colors.pressedColor = Color.white;
             colors.selectedColor = colors.normalColor;
+            colors.disabledColor = colors.normalColor;
             button.colors = colors;
             ButtonSounds.Add(button, press: true);
             button.onClick.AddListener(onClick);
