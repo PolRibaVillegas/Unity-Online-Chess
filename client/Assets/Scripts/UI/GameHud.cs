@@ -66,8 +66,9 @@ namespace ChessClient.UI
             _moveList.ShowNewest(MoveListText.Write(history, firstMoveNumber));
 
         /// <summary>Shows all the moves of a list, with the one of the position marked.</summary>
-        public void ShowReplay(MoveLine line) =>
-            _moveList.ShowCurrent(MoveListText.Write(line), line.Ply, line.IsInSideLine);
+        /// <param name="keepsPlace">As in <see cref="MoveListView.ShowCurrent"/>.</param>
+        public void ShowReplay(MoveLine line, bool keepsPlace = false) =>
+            _moveList.ShowCurrent(MoveListText.Write(line), line.Ply, line.IsInSideLine, keepsPlace);
 
         /// <summary>Adds the buttons to step through a list of moves, and makes its moves clickable.</summary>
         /// <param name="moved">Called after going to another position.</param>

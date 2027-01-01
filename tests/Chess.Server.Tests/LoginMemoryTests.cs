@@ -45,6 +45,23 @@ public sealed class LoginMemoryTests : IDisposable
     }
 
     [Fact]
+    public void ALogin_IsSaved_UntilAnotherCopySavesItsOwn()
+    {
+        LoginMemory first = NewMemory();
+        Assert.False(first.IsSaved());
+        first.Remember("first", 1000);
+        Assert.True(first.IsSaved());
+
+        LoginMemory second = NewMemory();
+        second.Remember("second", 1000);
+        Assert.False(first.IsSaved());
+        Assert.True(second.IsSaved());
+
+        second.Forget();
+        Assert.False(second.IsSaved());
+    }
+
+    [Fact]
     public void LoginForAnotherServer_IsNotUsed_AndStays()
     {
         NewMemory().Remember("token", 1000);

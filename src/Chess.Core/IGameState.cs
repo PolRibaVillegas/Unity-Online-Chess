@@ -7,6 +7,9 @@ namespace Chess.Core
     {
         PlayerColor SideToMove { get; }
 
+        /// <summary>The number of the move being played, as players count: it grows after each Black move.</summary>
+        int FullmoveNumber { get; }
+
         GameStatus Status { get; }
 
         bool IsOver { get; }

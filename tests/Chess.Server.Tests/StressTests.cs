@@ -14,6 +14,7 @@ public class StressTests
         var options = new StressOptions
         {
             Matches = 5,
+            Viewers = 20,
             Duration = TimeSpan.FromSeconds(8),
             MoveDelay = TimeSpan.FromMilliseconds(150),
             CheckSpeedAndMemory = false
@@ -25,5 +26,6 @@ public class StressTests
         Assert.True(stats.Decided.Count >= options.Matches);
         Assert.True(stats.Moves.Count > 0);
         Assert.True(stats.LockWaits.Count > 0);
+        Assert.NotEmpty(stats.WatchedMatches);
     }
 }

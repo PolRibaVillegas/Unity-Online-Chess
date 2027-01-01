@@ -14,7 +14,7 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221212415_AddOpenMatches";
+    public override string LastMigrationId => "20261229025102_AddMatchTimes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -70,8 +70,17 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("BlackId")
                     .HasColumnType("INTEGER");
 
+                b.Property<long?>("BlackMsLeft")
+                    .HasColumnType("INTEGER");
+
                 b.Property<long>("EndedAt")
                     .HasColumnType("INTEGER");
+
+                b.Property<int?>("InitialSeconds")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("MoveClocks")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Moves")
                     .IsRequired()
@@ -100,6 +109,9 @@ partial class ChessDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("INTEGER");
 
                 b.Property<int>("WhiteId")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("WhiteMsLeft")
                     .HasColumnType("INTEGER");
 
                 b.HasKey("Id");

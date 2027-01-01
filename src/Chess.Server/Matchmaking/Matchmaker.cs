@@ -36,6 +36,20 @@ public enum ActionOutcome
     NoOffer
 }
 
+/// <summary>What happened to a "watch".</summary>
+public enum WatchOutcome
+{
+    /// <summary>The state was sent. There is nothing more to answer.</summary>
+    Watching,
+
+    /// <summary>The match does not exist or has ended.</summary>
+    NoMatch,
+
+    AlreadyInMatch,
+    AlreadySearching,
+    TooManyViewers
+}
+
 /// <summary>
 /// Runs the queue and the matches. One lock covers both, so a player is never in the queue
 /// and in a match at once, and a connection that ends is removed from both together.
@@ -59,10 +73,22 @@ public sealed class Matchmaker
     /// <summary>How long both players can be offline at once before the game is a draw.</summary>
     public static readonly TimeSpan BothOfflineLimit = TimeSpan.FromSeconds(30);
 
+    /// <summary>How many can watch one match. Each of them is sent every move.</summary>
+    public const int MaxViewers = 50;
+
+    /// <summary>The number of viewers of a match is told at most this often.</summary>
+    public static readonly TimeSpan TimeBetweenViewerCounts = TimeSpan.FromSeconds(1);
+
     private readonly TimedLock _lock;
 
     // Both players of each match, by account.
     private readonly Dictionary<int, MatchRoom> _rooms = new();
+
+    // The same matches, by their id.
+    private readonly Dictionary<string, MatchRoom> _roomsById = new();
+
+    // The match each viewer is watching.
+    private readonly Dictionary<ClientConnection, MatchRoom> _watching = new();
 
     // The result of each account's last game, if it could not be sent; it goes out after their next login.
     private readonly Dictionary<int, GameOverPayload> _missedResults = new();
@@ -137,6 +163,46 @@ public sealed class Matchmaker
         }
     }
 
+    /// <summary>Number of connections that are watching a match.</summary>
+    public int ViewerCount
+    {
+        get
+        {
+            using (_lock.Enter())
+            {
+                return _watching.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The matches in progress with the highest average Elo, best first, including those with a player
+    /// offline. Of those with the same average, the newest goes first.
+    /// </summary>
+    public LiveMatchPayload[] BestMatches(int count)
+    {
+        using (_lock.Enter())
+        {
+            return _rooms
+                // Each match is there once per player.
+                .Where(entry => entry.Key == entry.Value.White.UserId)
+                .Select(entry => entry.Value)
+                .OrderByDescending(room => room.White.Elo + room.Black.Elo)
+                .ThenByDescending(room => room.Match.StartedAt)
+                .Take(count)
+                .Select(room => new LiveMatchPayload
+                {
+                    MatchId = room.Match.Id,
+                    WhiteName = room.White.Username,
+                    WhiteElo = room.White.Elo,
+                    BlackName = room.Black.Username,
+                    BlackElo = room.Black.Elo,
+                    MoveNumber = room.Match.MoveNumber
+                })
+                .ToArray();
+        }
+    }
+
     /// <summary>
     /// Queues the player and answers with "queue_status". If that makes two players, the match is
     /// created and both get "match_found" and then "match_state", after the status. A player whose last match
@@ -151,6 +217,8 @@ public sealed class Matchmaker
                 return JoinOutcome.AlreadyInMatch;
             }
 
+            // A new match never interrupts what somebody is watching: searching ends the watching.
+            StopWatching(connection);
             bool searching = _queue.TryJoin(connection);
             SendQueueStatus(connection, requestId, searching);
             if (searching)
@@ -233,6 +301,9 @@ public sealed class Matchmaker
                 SendResult(opponent, over);
             }
 
+            // The players come first.
+            TellViewers(room, MessageTypes.WatchMove, applied);
+            if (over != null) TellViewersResult(room, over);
             return true;
         }
     }
@@ -454,6 +525,7 @@ public sealed class Matchmaker
         using (_lock.Enter())
         {
             _queue.Remove(connection);
+            StopWatching(connection);
 
             if (connection.User is not { } user || !_rooms.TryGetValue(user.UserId, out MatchRoom? room))
             {
@@ -503,11 +575,12 @@ public sealed class Matchmaker
                 Schedule(room);
                 SendTo(opponent, MessageTypes.OpponentDisconnected, null,
                     new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = Milliseconds(DisconnectLimit) });
+                TellViewersStatus(room);
                 return;
             }
 
             // Both are offline now: the clocks and both disconnect timers stop, and the draw timer starts.
-            // Nobody is connected to be told.
+            // No player is connected to be told.
             opponent.OfflineLeft = OfflineLeft(opponent, now);
             opponent.OfflineSince = null;
             room.Match.Pause(now);
@@ -516,6 +589,7 @@ public sealed class Matchmaker
                 "Match {MatchId}: both players are offline. It is a draw unless one returns within {Seconds} seconds.",
                 room.Match.Id, BothOfflineLimit.TotalSeconds);
             Schedule(room);
+            TellViewersStatus(room);
         }
     }
 
@@ -563,7 +637,9 @@ public sealed class Matchmaker
         // sends this player "opponent_disconnected".
         bool opponentWasOffline = opponent.IsOffline;
 
-        if (seat.IsOffline)
+        bool returned = seat.IsOffline;
+
+        if (returned)
         {
             seat.OfflineLeft = null;
             seat.OfflineSince = null;
@@ -587,6 +663,197 @@ public sealed class Matchmaker
         {
             SendTo(seat, MessageTypes.OpponentDisconnected, null,
                 new OpponentDisconnectedPayload { MatchId = room.Match.Id, MsLeft = OfflineMsLeft(opponent) });
+        }
+
+        // Last, because a send that fails takes the player offline again.
+        if (returned) TellViewersStatus(room);
+        if (room.Viewers.Count > 0)
+        {
+            SendTo(seat, MessageTypes.Viewers, null, ViewersOf(room));
+            ToldOne(room);
+        }
+    }
+
+    /// <summary>
+    /// Makes the connection a viewer of the match and answers with "watch_state". From then on it gets
+    /// "watch_move", "watch_status", "viewers" and, at the end, "watch_over". It can only watch: every
+    /// message about playing the match is refused as from anybody who is not in it. A connection watches one
+    /// match at a time, so this ends watching another one. For any other outcome than Watching, no reply
+    /// was sent, and an earlier match is still watched.
+    /// </summary>
+    public WatchOutcome Watch(ClientConnection connection, string? requestId, string matchId)
+    {
+        using (_lock.Enter())
+        {
+            // Nobody would remove a connection that has already ended.
+            if (_stopping || connection.IsClosing || connection.User is not { } user)
+            {
+                return WatchOutcome.NoMatch;
+            }
+
+            if (_rooms.TryGetValue(user.UserId, out MatchRoom? own) && !EndIfDue(own))
+            {
+                return WatchOutcome.AlreadyInMatch;
+            }
+
+            if (_queue.Contains(connection))
+            {
+                return WatchOutcome.AlreadySearching;
+            }
+
+            if (!_roomsById.TryGetValue(matchId, out MatchRoom? room) || EndIfDue(room))
+            {
+                return WatchOutcome.NoMatch;
+            }
+
+            // Asking again for the same match only gives its state again.
+            if (!room.Viewers.Contains(connection))
+            {
+                if (room.Viewers.Count >= MaxViewers)
+                {
+                    return WatchOutcome.TooManyViewers;
+                }
+
+                StopWatching(connection);
+                room.Viewers.Add(connection);
+                _watching[connection] = room;
+            }
+
+            MatchStatePayload state = StateFor(room);
+            // It is between the players.
+            state.DrawOfferBy = null;
+            Send(connection, MessageTypes.WatchState, requestId, new WatchStatePayload
+            {
+                White = new WatchedPlayerPayload { Name = room.White.Username, Elo = room.White.Elo },
+                Black = new WatchedPlayerPayload { Name = room.Black.Username, Elo = room.Black.Elo },
+                InitialSeconds = room.Match.InitialSeconds,
+                State = state,
+                Viewers = room.Viewers.Count
+            });
+            ToldOne(room);
+            return WatchOutcome.Watching;
+        }
+    }
+
+    /// <summary>Ends watching, if the connection watches a match. Safe to call again.</summary>
+    public void StopWatching(ClientConnection connection)
+    {
+        using (_lock.Enter())
+        {
+            if (_watching.Remove(connection, out MatchRoom? room))
+            {
+                room.Viewers.Remove(connection);
+                ViewersChanged(room);
+            }
+        }
+    }
+
+    // Called with the lock held. Sending only queues the message, so a slow viewer delays nobody. One
+    // whose queue is full is disconnected, which removes it from the viewers: that is why they are copied.
+    private static void TellViewers(MatchRoom room, string type, object payload)
+    {
+        if (room.Viewers.Count == 0)
+        {
+            return;
+        }
+
+        string message = ProtocolCodec.Encode(type, null, payload);
+        foreach (ClientConnection viewer in room.Viewers.ToArray())
+        {
+            // Dropping one viewer can, in rare cases, end the match, which tells the others the result.
+            // Nothing may follow that.
+            if (room.Viewers.Contains(viewer)) viewer.Send(message);
+        }
+    }
+
+    // Called with the lock held, when a player has disconnected or returned.
+    private void TellViewersStatus(MatchRoom room)
+    {
+        if (room.Ended || room.Viewers.Count == 0)
+        {
+            return;
+        }
+
+        TellViewers(room, MessageTypes.WatchStatus, new WatchStatusPayload
+        {
+            MatchId = room.Match.Id,
+            Clocks = room.Match.Clocks(),
+            DisconnectMsLeft = DisconnectTimers(room)
+        });
+    }
+
+    // Called with the lock held, after the players have been told. The match has been removed by then.
+    private void TellViewersResult(MatchRoom room, GameOverPayload over)
+    {
+        TellViewers(room, MessageTypes.WatchOver, new WatchOverPayload
+        {
+            MatchId = over.MatchId,
+            Result = over.Result,
+            Reason = over.Reason,
+            Clocks = over.Clocks,
+            Elo = over.Elo
+        });
+        foreach (ClientConnection viewer in room.Viewers)
+        {
+            _watching.Remove(viewer);
+        }
+
+        room.Viewers.Clear();
+    }
+
+    private static ViewersPayload ViewersOf(MatchRoom room) =>
+        new() { MatchId = room.Match.Id, Count = room.Viewers.Count };
+
+    // Called with the lock held, after telling the number of viewers to one connection only. If the others
+    // were last told another number, everybody is told again, even if it goes back to that one meanwhile:
+    // otherwise this connection would keep a wrong number.
+    private void ToldOne(MatchRoom room)
+    {
+        if (room.Viewers.Count != room.ViewersTold) room.ViewersTold = null;
+        ViewersChanged(room);
+    }
+
+    // Called with the lock held. Tells the new number of viewers now, or later if one was told a moment ago.
+    private void ViewersChanged(MatchRoom room)
+    {
+        if (_stopping || room.Ended || room.Viewers.Count == room.ViewersTold)
+        {
+            return;
+        }
+
+        TimeSpan wait = room.ViewersToldAt is long told
+            ? TimeBetweenViewerCounts - _time.GetElapsedTime(told)
+            : TimeSpan.Zero;
+        if (wait > TimeSpan.Zero)
+        {
+            room.ViewersTimer ??= _time.CreateTimer(
+                _ => OnViewersTimer(room), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            room.ViewersTimer.Change(TimerDelay(wait), Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        // Before sending: a viewer whose send fails leaves, which calls this again.
+        room.ViewersTold = room.Viewers.Count;
+        room.ViewersToldAt = _time.GetTimestamp();
+        ViewersPayload payload = ViewersOf(room);
+        SendTo(room.White, MessageTypes.Viewers, null, payload);
+        SendTo(room.Black, MessageTypes.Viewers, null, payload);
+        TellViewers(room, MessageTypes.Viewers, payload);
+    }
+
+    private void OnViewersTimer(MatchRoom room)
+    {
+        try
+        {
+            using (_lock.Enter())
+            {
+                ViewersChanged(room);
+            }
+        }
+        // An exception on a timer thread would stop the whole server.
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Match {MatchId}: the viewers timer failed.", room.Match.Id);
         }
     }
 
@@ -656,6 +923,7 @@ public sealed class Matchmaker
         Conclude(room, over);
         SendResult(room.White, over);
         SendResult(room.Black, over);
+        TellViewersResult(room, over);
     }
 
     // Called with the lock held, once per match, before anybody is told the result. Every match that ends
@@ -943,6 +1211,7 @@ public sealed class Matchmaker
         // Last, so that a failure above leaves nothing behind in memory. The caller forgets the open match.
         _rooms[room.White.UserId] = room;
         _rooms[room.Black.UserId] = room;
+        _roomsById[id] = room;
         RememberStart(room);
         white.MatchId = id;
         black.MatchId = id;
@@ -957,8 +1226,10 @@ public sealed class Matchmaker
     {
         room.Ended = true;
         room.Timer?.Dispose();
+        room.ViewersTimer?.Dispose();
         _rooms.Remove(room.White.UserId);
         _rooms.Remove(room.Black.UserId);
+        _roomsById.Remove(room.Match.Id);
         foreach (Seat seat in room.Seats)
         {
             // A connection that is ending keeps it, so its last log lines still name the match.
@@ -973,14 +1244,16 @@ public sealed class Matchmaker
     private MatchStatePayload StateFor(MatchRoom room, Seat? receiver = null)
     {
         MatchStatePayload state = room.Match.State();
+        state.DisconnectMsLeft = DisconnectTimers(room, receiver);
+        return state;
+    }
+
+    // Called with the lock held. Null if nobody, apart from the receiver, is offline.
+    private DisconnectTimersPayload? DisconnectTimers(MatchRoom room, Seat? receiver = null)
+    {
         long? white = room.White != receiver && room.White.IsOffline ? OfflineMsLeft(room.White) : null;
         long? black = room.Black != receiver && room.Black.IsOffline ? OfflineMsLeft(room.Black) : null;
-        if (white != null || black != null)
-        {
-            state.DisconnectMsLeft = new DisconnectTimersPayload { White = white, Black = black };
-        }
-
-        return state;
+        return white == null && black == null ? null : new DisconnectTimersPayload { White = white, Black = black };
     }
 
     // What an offline player has left to return, never below zero. A paused timer does not go down.

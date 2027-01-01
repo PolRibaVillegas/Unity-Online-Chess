@@ -40,8 +40,23 @@ Messages are JSON text. The definitions live in `src/Chess.Protocol`, and client
 | `move_applied` | Server to client | `matchId`, `ply`, `from`, `to`, `promotion` (only for a promotion), `fen` and `clocks` |
 | `move_rejected` | Server to client | `matchId` and `reason`: `illegal_move` or `not_your_turn` |
 | `game_over` | Server to client | `matchId`, `color` (the color the receiver played: `white` or `black`), `result`, `reason` and `clocks`, all required, see [Game](#game), plus `elo` when the match was rated, see [Rating](#rating), and `missed`: true for a result sent after a login, left out otherwise |
+| `leaderboard_request` | Client to server | none |
+| `leaderboard` | Server to client | `entries` (list, required) and `you`, see [Leaderboard](#leaderboard) |
+| `live_matches_request` | Client to server | none |
+| `live_matches` | Server to client | `matches` (list, required), see [Live matches](#live-matches) |
+| `watch` | Client to server | `matchId` (string, required), see [Watching a match](#watching-a-match) |
+| `unwatch` | Client to server | none |
+| `watch_state` | Server to client | `white`, `black`, `initialSeconds`, `state`, `viewers` (all required) |
+| `watch_move` | Server to client | the same as `move_applied` |
+| `watch_status` | Server to client | `matchId`, `clocks` (required) and `disconnectMsLeft` |
+| `watch_over` | Server to client | `matchId`, `result`, `reason`, `clocks` (required) and `elo` |
+| `viewers` | Server to client | `matchId`, `count` (both required) |
+| `my_games_request` | Client to server | none |
+| `my_games` | Server to client | `games` (list, required), see [My games](#my-games) |
+| `saved_match_request` | Client to server | `matchId` (string, required) |
+| `saved_match` | Server to client | `summary`, `startFen`, `moves` (required) and `times`, see [My games](#my-games) |
 
-Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `no_match`, `draw_offer_not_allowed`, `no_draw_offer`.
+Error codes: `invalid_message`, `unknown_type`, `invalid_payload`, `not_authenticated`, `already_authenticated`, `version_mismatch`, `already_in_match`, `already_searching`, `no_match`, `too_many_viewers`, `draw_offer_not_allowed`, `no_draw_offer`, `unavailable`.
 
 ## Matchmaking
 
@@ -109,7 +124,7 @@ The server holds the position and decides every move. Squares are lowercase name
 - A `move` without readable `matchId`, `from` and `to`, or with an unreadable `promotion` (such as an object or a list), gets an `error` with `invalid_payload`. A number or boolean where a string belongs is read as text, so it usually ends in `move_rejected`.
 - A `move`, `request_state`, `resign` or draw message for a match the sender is not in, including a finished one, gets an `error` with `no_match`.
 - `request_state` is answered with `match_state`, which copies the `id`.
-- `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history.
+- `match_state` holds the starting position (`startFen`), every move since (`moves`, each with `from`, `to`, `msLeft` and, for a promotion, `promotion`), and the current position (`fen`). A client replays the moves from `startFen`, so that it also knows the repetition history. `msLeft` is the main time that the player who moved had left after the move, in whole milliseconds. The client uses it to show the clocks of each move in the replay.
 
 When a move ends the game, both players get `move_applied` and then `game_over`, which has no `id`. When the time runs out, they get `game_over` alone. The match is removed at once, and both players can join the queue again. A player who is not connected gets the `game_over` after their next login (see [Disconnection](#disconnection)).
 
@@ -184,6 +199,85 @@ dotnet run --project src/Chess.Server -- "--Match:StartFen=k7/8/1K6/8/8/8/8/7R w
 ```
 
 The server does not start if the position is invalid or already finished. Without the setting, matches start from the normal position.
+
+## Leaderboard
+
+`leaderboard_request` needs an authenticated connection, and is answered with `leaderboard`, which copies the `id`:
+
+```json
+{ "entries": [ { "place": 1, "username": "Anna", "elo": 1216 } ], "you": { "place": 12, "username": "Zoe", "elo": 1184 } }
+```
+
+- `entries` has the 10 players with the highest Elo, best first. Only players with at least one finished match are in it, so it can be empty.
+- Players with the same Elo share a place and are listed alphabetically: 1, 2, 2, 4. The list stops at 10 also when the last place is shared.
+- `you` is the player who asked, also when they are in `entries`. It is left out if they have not finished a match.
+- Only usernames and Elo are sent, never emails.
+- If the server cannot read the database, the reply is an `error` with `unavailable`. The connection stays open.
+- The server does not send changes. The client asks each time the main menu opens or the connection returns there.
+
+## Live matches
+
+`live_matches_request` needs an authenticated connection, and is answered with `live_matches`, which copies the `id`:
+
+```json
+{ "matches": [ { "matchId": "...", "whiteName": "Anna", "whiteElo": 1250, "blackName": "Bob", "blackElo": 1190, "moveNumber": 14 } ] }
+```
+
+- `matches` has the 5 matches in progress with the highest average Elo, best first. Of those with the same average, the newest goes first. It can be empty.
+- A match is in the list until it ends, also while a player is disconnected.
+- The Elo is from the start of the match. `moveNumber` is the move being played: 1 until Black has moved, then 2.
+- Only usernames and Elo are sent, never emails.
+- The server does not send changes. The client asks every 5 seconds while the main menu is open. The server makes the list at most once per second and gives everybody the same one, so it can be up to a second old, or a little more while a match is being saved.
+
+## Watching a match
+
+Any authenticated connection that is not searching or playing can watch a match. `watch` is answered with `watch_state`, which copies the `id`:
+
+```json
+{ "white": { "name": "Anna", "elo": 1250 }, "black": { "name": "Bob", "elo": 1190 }, "initialSeconds": 300, "state": { "matchId": "..." }, "viewers": 3 }
+```
+
+- `state` has all the fields of `match_state`, except `drawOfferBy`: a draw offer stays between the players, and viewers are told nothing about it.
+- The Elo is from the start of the match. Only usernames and Elo are sent, never emails.
+- After that, the viewer gets these messages, with no `id`:
+  - `watch_move` for every move, with the same payload as `move_applied`.
+  - `watch_status` when a player disconnects or returns. `disconnectMsLeft` is as in `match_state`, and is missing when both are connected. While both are offline, both timers and the clocks are paused.
+  - `watch_over` when the match ends. `elo` has the changes of both players, as in `game_over`, and is missing if the match could not be rated. The viewer is then no longer watching.
+- `viewers` has the number of viewers. The players and the viewers get it when the number changes, at most once per second. After `match_found`, the number is 0 until the player is told another: one who returns to a match that has viewers gets it after `match_state`. Nobody is told who is watching.
+- A viewer can only watch: a `move`, `request_state`, `resign` or draw message gets an `error` with `no_match`, like from anybody who is not in the match.
+- `unwatch` ends the watching. It has no reply, and does nothing for a client that is not watching. `queue_join` ends it too, and so does the end of the connection. After reconnecting, the client must send `watch` again.
+- A connection watches one match at a time: another `watch` ends the earlier one. `watch` for the same match sends its state again.
+- `watch` can get an `error` with:
+  - `already_in_match`: the player is in a match, also if it is the one they ask for.
+  - `already_searching`: the connection is in the queue.
+  - `no_match`: the match does not exist or has ended.
+  - `too_many_viewers`: the match has 50 viewers already.
+  A connection that was watching another match still watches it after such an error.
+- Messages to viewers are only queued. A viewer who reads too slowly is disconnected when their queue is full, and the match never waits for them.
+
+## My games
+
+Both requests need an authenticated connection, and the replies copy the `id`. `my_games_request` is answered with `my_games`:
+
+```json
+{ "games": [ { "matchId": "...", "color": "white", "opponentName": "Anna", "opponentElo": 1210, "result": "white", "reason": "checkmate", "elo": { "before": 1200, "after": 1216 }, "endedAt": 1798459200000 } ] }
+```
+
+- `games` has the player's last 50 finished matches, newest first, without their moves. It can be empty.
+- `color` and `elo` are those of the player who asked. `opponentElo` is from before the match.
+- `result` and `reason` are the same as in `game_over`. `endedAt` is in Unix milliseconds.
+
+`saved_match_request` is answered with `saved_match`:
+
+```json
+{ "summary": { "matchId": "..." }, "startFen": "...", "moves": [ { "from": "e2", "to": "e4", "msLeft": 298000 } ], "times": { "initialSeconds": 300, "whiteMsLeft": 290000, "blackMsLeft": 0 } }
+```
+
+- `summary` has all the fields of an entry of `games`. `moves` has every move, as in `match_state`.
+- `times` has the clocks at the start and at the end. Matches saved before the times existed have no `times`, and their moves have no `msLeft`.
+- A player only gets matches they played in. Any other `matchId`, also of a match still being played, gets the same `error` with `no_match`, so nobody learns that the match exists.
+- Of the opponent, only the username and Elo are sent.
+- If the server cannot read the database or the saved match, the reply is an `error` with `unavailable`. The connection stays open.
 
 ## Connection
 
@@ -305,10 +399,10 @@ Rate limits: one code per email per minute and 5 per hour, 20 code requests per 
 
 ## Version
 
-The client sends `ProtocolInfo.Version` (now 5) in the `auth` payload, and the server accepts only its own version. Any other, older or newer, gets an `error` with `version_mismatch` and `serverVersion`, and the connection is closed with 4005:
+The client sends `ProtocolInfo.Version` (now 6) in the `auth` payload, and the server accepts only its own version. Any other, older or newer, gets an `error` with `version_mismatch` and `serverVersion`, and the connection is closed with 4005:
 
 ```json
-{ "type": "error", "id": "a1", "payload": { "code": "version_mismatch", "message": "The server uses protocol version 5.", "serverVersion": 5 } }
+{ "type": "error", "id": "a1", "payload": { "code": "version_mismatch", "message": "The server uses protocol version 6.", "serverVersion": 6 } }
 ```
 
 - The token is not looked at, so the session stays valid, and the account's open connection and match are not affected.
@@ -316,4 +410,4 @@ The client sends `ProtocolInfo.Version` (now 5) in the `auth` payload, and the s
 - The HTTP login has no version check. A client with another version can log in, and is refused when it opens the WebSocket.
 - Clients before version 5 do not know the code 4005. They retry until they run out of attempts.
 
-Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`.
+Version 4 added `color` and `elo` to `game_over`. Version 5 added this check and removed `echo` and `echo_reply`. Version 6 added the leaderboard, the live matches, watching a match, My games and `msLeft` in the moves of `match_state`.

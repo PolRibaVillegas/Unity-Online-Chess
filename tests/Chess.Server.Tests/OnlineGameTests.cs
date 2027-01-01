@@ -75,14 +75,17 @@ public class OnlineGameTests
 
         public void State(
             string[]? moves = null, string? drawOfferBy = null, ClocksPayload? clocks = null,
-            DisconnectTimersPayload? away = null)
+            DisconnectTimersPayload? away = null, long[]? msLeft = null)
         {
             moves ??= Array.Empty<string>();
             Receive(MessageTypes.MatchState, null, new MatchStatePayload
             {
                 MatchId = "m1",
                 StartFen = Start,
-                Moves = moves.Select(m => new PlayedMovePayload { From = m[..2], To = m[2..] }).ToList(),
+                Moves = moves.Select((m, i) => new PlayedMovePayload
+                {
+                    From = m[..2], To = m[2..], MsLeft = msLeft?[i]
+                }).ToList(),
                 Fen = FenAfter(moves),
                 Status = MatchStatuses.Ongoing,
                 DrawOfferBy = drawOfferBy,
@@ -331,6 +334,61 @@ public class OnlineGameTests
         Assert.Equal(Start, replay.Position.ToFen());
         Assert.Equal(2, h.Game.Position.History.Count);
     }
+
+    [Fact]
+    public void AfterTheGame_TheReplayHasTheClocksOfEachMove()
+    {
+        var h = new Harness(isWhite: false);
+        h.Applied(new[] { "e2e4" }, Clocks(white: 299_000));
+        // After a reconnection, the earlier moves come with their times.
+        h.State(new[] { "e2e4", "e7e5" }, msLeft: new[] { 299_000L, 288_000L });
+        h.Applied(new[] { "e2e4", "e7e5", "g1f3" }, Clocks(white: 250_000, black: 288_000));
+        Assert.Null(h.Game.CreateReplayClocks());
+
+        h.Over(GameResults.Black, GameOverReasons.Resignation); // White has 1 second left, Black 300.
+
+        MoveLine replay = h.Game.CreateReplay();
+        ReplayClocks clocks = h.Game.CreateReplayClocks();
+        AssertClocks(clocks, replay, 1, 300);
+        replay.GoBack();
+        AssertClocks(clocks, replay, 299, 288);
+        replay.GoBack();
+        AssertClocks(clocks, replay, 299, 300);
+        replay.GoBack();
+        AssertClocks(clocks, replay, 300, 300);
+
+        // Other moves took no time: the clocks stay where the side line starts.
+        replay.GoToMainLine(2);
+        Assert.True(replay.TryMove(new Move(At("b1"), At("c3"))));
+        Assert.True(replay.TryMove(new Move(At("b8"), At("c6"))));
+        AssertClocks(clocks, replay, 299, 288);
+    }
+
+    [Fact]
+    public void WithoutTheTimeOfAMove_TheReplayHasNoClocks()
+    {
+        var h = new Harness();
+        h.State(new[] { "e2e4" });
+        h.Over(GameResults.Black, GameOverReasons.Timeout);
+
+        Assert.NotNull(h.Game.CreateReplay());
+        Assert.Null(h.Game.CreateReplayClocks());
+    }
+
+    [Fact]
+    public void ReplayClocks_WhenBlackStarts()
+    {
+        var clocks = new ReplayClocks(PlayerColor.Black, 60, new long[] { 50_000, 40_000, 30_000 }, 5_000, 6_000);
+
+        Assert.Equal((60, 60), (clocks.SecondsLeft(PlayerColor.White, 0), clocks.SecondsLeft(PlayerColor.Black, 0)));
+        Assert.Equal((60, 50), (clocks.SecondsLeft(PlayerColor.White, 1), clocks.SecondsLeft(PlayerColor.Black, 1)));
+        Assert.Equal((40, 50), (clocks.SecondsLeft(PlayerColor.White, 2), clocks.SecondsLeft(PlayerColor.Black, 2)));
+        Assert.Equal((5, 6), (clocks.SecondsLeft(PlayerColor.White, 3), clocks.SecondsLeft(PlayerColor.Black, 3)));
+    }
+
+    private static void AssertClocks(ReplayClocks clocks, MoveLine line, double white, double black) =>
+        Assert.Equal((white, black),
+            (clocks.SecondsLeft(PlayerColor.White, line), clocks.SecondsLeft(PlayerColor.Black, line)));
 
     [Fact]
     public void Resigning_IsSentOnceAndWaitsForGameOver()

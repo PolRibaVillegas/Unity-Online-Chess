@@ -3,7 +3,6 @@
 
 using System;
 using System.IO;
-using System.Text;
 using Chess.Protocol;
 using Newtonsoft.Json;
 
@@ -22,8 +21,8 @@ namespace ChessClient.Net
 
         private string _token;
 
-        // Written first and then swapped in. A crash in between can leave it behind, token and all.
-        private string TemporaryPath => _path + ".tmp";
+        // A crash while saving can leave it behind, token and all.
+        private string TemporaryPath => WholeFile.TemporaryPath(_path);
 
         /// <param name="server">The server in use. A login saved for another one is not used.</param>
         public LoginMemory(string path, string server, Action<string> reportProblem)
@@ -35,6 +34,26 @@ namespace ChessClient.Net
 
         /// <summary>True from a new or restored login until it is forgotten or ended.</summary>
         public bool HasLogin => _token != null;
+
+        /// <summary>
+        /// Whether the next start would use the current login. False if it could not be saved, or if
+        /// another copy of the game has saved its own login since.
+        /// </summary>
+        public bool IsSaved()
+        {
+            if (_token == null) return false;
+
+            try
+            {
+                return File.Exists(_path)
+                    && ProtocolCodec.TryDecodeBody(File.ReadAllText(_path), out SavedLogin saved)
+                    && saved.Token == _token;
+            }
+            catch (Exception exception) when (IsFileProblem(exception))
+            {
+                return false;
+            }
+        }
 
         /// <summary>Returns the saved token and takes it as the current login, or returns null.</summary>
         public string Restore()
@@ -72,27 +91,18 @@ namespace ChessClient.Net
             if (string.IsNullOrEmpty(token)) throw new ArgumentException("A session token is needed.", nameof(token));
 
             _token = token;
-            string temporary = TemporaryPath;
             try
             {
-                string folder = Path.GetDirectoryName(_path);
-                if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
-
-                File.WriteAllText(
-                    temporary,
+                WholeFile.Write(
+                    _path,
                     ProtocolCodec.EncodeBody(
-                        new SavedLogin { Server = _server, Token = token, ExpiresAt = expiresAt }),
-                    new UTF8Encoding(false));
-
-                // The file is swapped in whole, so a crash cannot leave half of it.
-                if (File.Exists(_path)) File.Replace(temporary, _path, null);
-                else File.Move(temporary, _path);
+                        new SavedLogin { Server = _server, Token = token, ExpiresAt = expiresAt }));
             }
             catch (Exception exception) when (IsFileProblem(exception))
             {
                 _reportProblem(
                     "The login could not be saved, so the next start will ask again: " + exception.Message);
-                Delete(temporary);
+                Delete(TemporaryPath);
                 Delete(_path);
             }
         }
@@ -161,8 +171,7 @@ namespace ChessClient.Net
             }
         }
 
-        private static bool IsFileProblem(Exception exception) =>
-            exception is IOException || exception is UnauthorizedAccessException;
+        private static bool IsFileProblem(Exception exception) => WholeFile.IsProblem(exception);
 
         private sealed class SavedLogin
         {

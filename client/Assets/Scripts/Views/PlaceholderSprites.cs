@@ -93,7 +93,7 @@ namespace ChessClient.Views
 
         /// <summary>
         /// A hexagon stretched to the shape of a button, with a point at each side. Its corners have
-        /// the same angles as a normal hexagon.
+        /// the same angles as a normal hexagon. As a sliced image it can be longer without changing them.
         /// </summary>
         public static Sprite LongHexagon
         {
@@ -102,6 +102,8 @@ namespace ChessClient.Views
                 if (_longHexagon == null)
                 {
                     float slope = Mathf.Sqrt(3f) / 2f;
+                    // The points at both sides, which are not stretched, with their smooth edge.
+                    float point = Mathf.Ceil(LongHexagonHeight / (2f * Mathf.Sqrt(3f))) + 2f;
                     _longHexagon = CreateSprite(LongHexagonWidth, LongHexagonHeight, (x, y) =>
                     {
                         float dx = Mathf.Abs(x + 0.5f - LongHexagonWidth / 2f);
@@ -110,7 +112,7 @@ namespace ChessClient.Views
                         float fromLong = LongHexagonHeight / 2f - dy;
                         float fromSlanted = (LongHexagonWidth / 2f - dx) * slope - dy / 2f;
                         return Mathf.Clamp01(Mathf.Min(fromLong, fromSlanted));
-                    });
+                    }, new Vector4(point, 0f, point, 0f));
                 }
 
                 return _longHexagon;

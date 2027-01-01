@@ -1,7 +1,9 @@
 using System.Net.WebSockets;
 using Chess.Protocol;
 using Chess.Protocol.Messages;
+using Chess.Server.Data;
 using Chess.Server.Matchmaking;
+using Chess.Server.Rating;
 
 namespace Chess.Server.Networking;
 
@@ -10,13 +12,20 @@ public sealed class MessageDispatcher
 {
     private readonly SocketAuthenticator _authenticator;
     private readonly Matchmaker _matchmaker;
+    private readonly Leaderboard _leaderboard;
+    private readonly MatchHistory _history;
+    private readonly LiveMatchList _liveMatches;
     private readonly ILogger<MessageDispatcher> _logger;
 
     public MessageDispatcher(
-        SocketAuthenticator authenticator, Matchmaker matchmaker, ILogger<MessageDispatcher> logger)
+        SocketAuthenticator authenticator, Matchmaker matchmaker, Leaderboard leaderboard, MatchHistory history,
+        LiveMatchList liveMatches, ILogger<MessageDispatcher> logger)
     {
         _authenticator = authenticator;
         _matchmaker = matchmaker;
+        _leaderboard = leaderboard;
+        _history = history;
+        _liveMatches = liveMatches;
         _logger = logger;
     }
 
@@ -130,8 +139,106 @@ public sealed class MessageDispatcher
                 HandleMatchAction(connection, envelope);
                 break;
 
+            case MessageTypes.LeaderboardRequest:
+                await SendReadAsync(connection, envelope.Id, MessageTypes.Leaderboard,
+                    async () => await _leaderboard.ReadAsync(connection.User.UserId, cancellationToken),
+                    cancellationToken);
+                break;
+
+            case MessageTypes.LiveMatchesRequest:
+                connection.Send(ProtocolCodec.Encode(MessageTypes.LiveMatches, envelope.Id, _liveMatches.Read()));
+                break;
+
+            case MessageTypes.Watch:
+                HandleWatch(connection, envelope);
+                break;
+
+            case MessageTypes.Unwatch:
+                // Any payload is ignored. There is no reply, also for a client that was not watching.
+                _matchmaker.StopWatching(connection);
+                break;
+
+            case MessageTypes.MyGamesRequest:
+                await SendReadAsync(connection, envelope.Id, MessageTypes.MyGames,
+                    async () => await _history.ListAsync(connection.User.UserId, cancellationToken),
+                    cancellationToken);
+                break;
+
+            case MessageTypes.SavedMatchRequest:
+                if (!ProtocolCodec.TryReadPayload(envelope, out SavedMatchRequestPayload saved))
+                {
+                    SendError(connection, envelope.Id,
+                        ErrorCodes.InvalidPayload, "saved_match_request needs a \"matchId\" string.");
+                    break;
+                }
+
+                // The same answer for a match of other players, so that nobody learns that it exists.
+                await SendReadAsync(connection, envelope.Id, MessageTypes.SavedMatch,
+                    () => _history.FindAsync(connection.User.UserId, saved.MatchId, cancellationToken),
+                    cancellationToken);
+                break;
+
             default:
                 SendError(connection, envelope.Id, ErrorCodes.UnknownType, "The server does not handle this type.");
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Answers with something read from the database, or with "no_match" if there is no such thing.
+    /// If reading fails, only this request does: the connection stays open, because the player may
+    /// need it for a match.
+    /// </summary>
+    private async Task SendReadAsync<T>(
+        ClientConnection connection, string? id, string replyType, Func<Task<T?>> read,
+        CancellationToken cancellationToken) where T : class
+    {
+        T? reply;
+        try
+        {
+            reply = await read();
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogError(exception, "Client {Client}: could not read \"{ReplyType}\".", connection.LogName, replyType);
+            SendError(connection, id, ErrorCodes.Unavailable, "The server could not read this. Try again.");
+            return;
+        }
+
+        if (reply == null)
+        {
+            SendError(connection, id, ErrorCodes.NoMatch, "You have no finished match with that id.");
+            return;
+        }
+
+        connection.Send(ProtocolCodec.Encode(replyType, id, reply));
+    }
+
+    private void HandleWatch(ClientConnection connection, MessageEnvelope envelope)
+    {
+        if (!ProtocolCodec.TryReadPayload(envelope, out WatchPayload watch))
+        {
+            SendError(connection, envelope.Id, ErrorCodes.InvalidPayload, "watch needs a \"matchId\" string.");
+            return;
+        }
+
+        switch (_matchmaker.Watch(connection, envelope.Id, watch.MatchId))
+        {
+            case WatchOutcome.NoMatch:
+                SendError(connection, envelope.Id, ErrorCodes.NoMatch, "That match is not being played.");
+                break;
+
+            case WatchOutcome.AlreadyInMatch:
+                SendError(connection, envelope.Id, ErrorCodes.AlreadyInMatch, "Finish the current match first.");
+                break;
+
+            case WatchOutcome.AlreadySearching:
+                SendError(connection, envelope.Id, ErrorCodes.AlreadySearching, "Stop searching for a match first.");
+                break;
+
+            case WatchOutcome.TooManyViewers:
+                SendError(connection, envelope.Id, ErrorCodes.TooManyViewers, "This match has too many viewers.");
                 break;
         }
     }

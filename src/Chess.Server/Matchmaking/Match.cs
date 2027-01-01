@@ -51,6 +51,9 @@ public sealed class Match
     private readonly TimeSpan[] _remaining;
     private readonly TimeSpan[] _grace;
 
+    // For each move, what its player had left after it.
+    private readonly List<long> _msLeftAfterMoves = new();
+
     private long _turnStarted;
     private PlayerColor? _flagged;
 
@@ -92,6 +95,9 @@ public sealed class Match
     public DateTimeOffset StartedAt { get; }
 
     public int InitialSeconds { get; }
+
+    /// <summary>The number of the move being played, as players count: one for both colors.</summary>
+    public int MoveNumber => _game.FullmoveNumber;
 
     private bool IsOver => _flagged != null || _ending != null || _game.IsOver;
 
@@ -236,6 +242,7 @@ public sealed class Match
             _time.GetElapsedTime(_turnStarted, now), _remaining[(int)mover], _grace[(int)mover]);
         _grace[(int)mover] = TimeSpan.Zero;
         _turnStarted = now;
+        _msLeftAfterMoves.Add(Milliseconds(_remaining[(int)mover]));
 
         // A move declines the other player's offer, and counts towards the mover's next one.
         if (_drawOfferBy != null && _drawOfferBy != mover)
@@ -450,11 +457,12 @@ public sealed class Match
     {
         MatchId = Id,
         StartFen = _startFen,
-        Moves = _game.History.Select(record => new PlayedMovePayload
+        Moves = _game.History.Select((record, index) => new PlayedMovePayload
         {
             From = record.Move.From.ToString(),
             To = record.Move.To.ToString(),
-            Promotion = record.Move.Promotion?.Id
+            Promotion = record.Move.Promotion?.Id,
+            MsLeft = _msLeftAfterMoves[index]
         }).ToList(),
         Fen = _game.ToFen(),
         // A finished match is removed at once, so nobody is ever sent another status.
@@ -474,7 +482,9 @@ public sealed class Match
         _customStart ? _startFen : null,
         string.Join(' ', _game.History.Select(record => record.Move.ToString())),
         StartedAt,
-        _time.GetUtcNow());
+        _time.GetUtcNow(),
+        new MatchTimes(
+            InitialSeconds, string.Join(' ', _msLeftAfterMoves), over.Clocks.White.MsLeft, over.Clocks.Black.MsLeft));
 
     /// <summary>
     /// How the game ended, or null while it goes on. The color of the receiver and the ratings are not

@@ -66,6 +66,30 @@ namespace ChessClient.App
         /// <summary>The game of the online match. It stays across scene changes.</summary>
         public OnlineGame Online { get; private set; }
 
+        /// <summary>The match of other players that is being watched. It stays across scene changes.</summary>
+        public WatchedGame Watched { get; private set; }
+
+        /// <summary>The leaderboard, as last loaded. It stays across scene changes.</summary>
+        public ServerQuery<LeaderboardPayload> Leaderboard { get; private set; }
+
+        /// <summary>The best matches being played, as last loaded.</summary>
+        public ServerQuery<LiveMatchesPayload> LiveMatches { get; private set; }
+
+        /// <summary>The list of the player's finished matches, as last loaded.</summary>
+        public ServerQuery<MyGamesPayload> MyGames { get; private set; }
+
+        /// <summary>The finished match that was opened last.</summary>
+        public ServerQuery<SavedMatchPayload> SavedMatch { get; private set; }
+
+        /// <summary>The player's last finished match, also without a connection.</summary>
+        public LastGame LastGame { get; private set; }
+
+        /// <summary>The finished match that the Game scene must replay, or null. An online match goes first.</summary>
+        public SavedGame SavedGameRequested { get; private set; }
+
+        /// <summary>Whether <see cref="SavedGameRequested"/> was opened from the list, and goes back to it.</summary>
+        public bool SavedGameIsFromList { get; private set; }
+
         /// <summary>
         /// True when the Game scene was opened for an online match, false for the local game.
         /// The Game scene reads it when it starts.
@@ -74,6 +98,9 @@ namespace ChessClient.App
 
         /// <summary>True if the Game scene must open as the analysis board. An online match goes first.</summary>
         public bool AnalysisRequested { get; private set; }
+
+        /// <summary>True if the Game scene must show <see cref="Watched"/>. An online match goes first.</summary>
+        public bool WatchRequested { get; private set; }
 
         /// <summary>Raised when the username or Elo of the current session is updated.</summary>
         public event Action SessionUpdated;
@@ -95,6 +122,9 @@ namespace ChessClient.App
         private const float LongestQuitSeconds = 1.5f;
 
         private bool _quitting;
+
+        // Coming back from a replay, until the main screen has opened the list again.
+        private bool _myGamesPending;
 
         // Until a match is found or the search ends.
         private bool _searching;
@@ -146,10 +176,45 @@ namespace ChessClient.App
                 Instance.Network.Messages, Instance.Network.Send,
                 problem => Debug.LogWarning("[Game] " + problem), () => Time.realtimeSinceStartupAsDouble);
 
+            Instance.Watched = new WatchedGame(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Watch] " + problem), () => Time.realtimeSinceStartupAsDouble);
+
+            Instance.Leaderboard = new ServerQuery<LeaderboardPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Leaderboard] " + problem),
+                MessageTypes.LeaderboardRequest, MessageTypes.Leaderboard);
+
+            Instance.LiveMatches = new ServerQuery<LiveMatchesPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Live matches] " + problem),
+                MessageTypes.LiveMatchesRequest, MessageTypes.LiveMatches);
+
+            Instance.MyGames = new ServerQuery<MyGamesPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[My games] " + problem),
+                MessageTypes.MyGamesRequest, MessageTypes.MyGames);
+            Instance.SavedMatch = new ServerQuery<SavedMatchPayload>(
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[My games] " + problem),
+                MessageTypes.SavedMatchRequest, MessageTypes.SavedMatch);
+
+            string lastGameFile = Application.isEditor ? "last-game-editor.json" : "last-game.json";
+            Instance.LastGame = new LastGame(
+                Path.Combine(Application.persistentDataPath, lastGameFile), Instance._memory.IsSaved,
+                Instance.Network.Messages, Instance.Network.Send,
+                problem => Debug.LogWarning("[Last game] " + problem));
+
             // The connection lives as long as this object, so these are never removed.
             // Matchmaking comes first, so that it has changed before anything else reacts to a lost connection.
             Instance.Network.StateChanged += Instance.Matchmaking.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.Online.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.Watched.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.Leaderboard.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.LiveMatches.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.MyGames.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.SavedMatch.OnConnectionStateChanged;
+            Instance.Network.StateChanged += Instance.LastGame.OnConnectionStateChanged;
             Instance.Network.StateChanged += Instance.OnConnectionStateChanged;
             // The game starts before the scene changes, because "match_state" follows at once.
             Instance.Matchmaking.MatchFound += Instance.Online.Begin;
@@ -158,9 +223,11 @@ namespace ChessClient.App
             Instance.Matchmaking.MatchEnded += Instance.OnMatchEnded;
             Instance.Matchmaking.MissedResult += Instance.OnMissedResult;
             Instance.Matchmaking.EloChanged += Instance.OnEloChanged;
-            // During a match, a lost connection is retried quickly and without a limit.
-            Instance.Matchmaking.Changed += () =>
-                Instance.Network.KeepReconnecting = Instance.Matchmaking.WantsToKeepReconnecting;
+            Instance.Watched.Started += Instance.OnWatchStarted;
+            Instance.Watched.Refused += Instance.OnWatchRefused;
+            // During a match, also a watched one, a lost connection is retried quickly and without a limit.
+            Instance.Matchmaking.Changed += Instance.ChooseReconnecting;
+            Instance.Watched.Changed += Instance.ChooseReconnecting;
             Instance.Network.Messages.On<AuthOkPayload>(MessageTypes.AuthOk, Instance.OnAuthenticated);
         }
 
@@ -175,6 +242,7 @@ namespace ChessClient.App
             string token = _memory.Restore();
             if (token == null) return false;
 
+            LastGame.Restore(token);
             Network.Connect(Server.Socket, token);
             return true;
         }
@@ -198,6 +266,7 @@ namespace ChessClient.App
             _matchNotice = null;
             Session = new PlayerSession(login.Username, login.Elo);
             _memory.Remember(login.Token, login.ExpiresAt);
+            LastGame.Begin(login.Token);
             Network.Connect(Server.Socket, login.Token);
             GoToMain();
         }
@@ -233,6 +302,29 @@ namespace ChessClient.App
             GoToMain();
         }
 
+        /// <summary>Leaves the match that is being watched, and opens the main screen.</summary>
+        public void StopWatching()
+        {
+            Watched.Stop();
+            GoToMain();
+        }
+
+        private void ChooseReconnecting() =>
+            Network.KeepReconnecting =
+                Matchmaking.WantsToKeepReconnecting || Watched.Phase == WatchPhase.Watching;
+
+        private void OnWatchStarted()
+        {
+            OpenGameScene(false, null);
+            WatchRequested = true;
+        }
+
+        private void OnWatchRefused(string code)
+        {
+            _matchNotice = WatchTexts.Refused(code);
+            MatchNoticeChanged?.Invoke();
+        }
+
         // Both players go to the Game scene as soon as they are paired, or given back their match.
         private void OnMatchFound(MatchInfo match)
         {
@@ -242,6 +334,10 @@ namespace ChessClient.App
 
             _matchNotice = null;
             _mainPending = false;
+            _myGamesPending = false;
+            // Nobody can play and watch at once.
+            Watched.Stop();
+            WatchRequested = false;
             OnlineGameRequested = true;
             SceneManager.LoadScene(SceneNames.Game);
         }
@@ -265,6 +361,8 @@ namespace ChessClient.App
         // A game was rated. The main screen shows the new Elo, now or when it opens next.
         private void OnEloChanged(int elo)
         {
+            // There is a new last match. Asked for now, because the game can be closed before the menu opens.
+            LastGame.Update();
             if (Session == null) return;
 
             Session = new PlayerSession(Session.Username, elo);
@@ -341,6 +439,8 @@ namespace ChessClient.App
             if (notice == null) return;
 
             _memory.ServerEnded(cause);
+            // The file stays exactly when the saved login does.
+            LastGame.End(keepFile: cause == DisconnectCause.Replaced);
             LeaveSession();
             _loginNotice = notice;
         }
@@ -349,6 +449,12 @@ namespace ChessClient.App
         {
             Matchmaking?.Dispose();
             Online?.Dispose();
+            Watched?.Dispose();
+            Leaderboard?.Dispose();
+            LiveMatches?.Dispose();
+            MyGames?.Dispose();
+            SavedMatch?.Dispose();
+            LastGame?.Dispose();
             Auth?.Dispose();
         }
 
@@ -359,6 +465,7 @@ namespace ChessClient.App
         public void LogOut()
         {
             string token = _memory.Forget();
+            LastGame.End(keepFile: false);
             LeaveSession();
             if (token != null) TellServerAboutLogout(token);
         }
@@ -372,6 +479,7 @@ namespace ChessClient.App
 
             // A finished game is still held after "game_over"; the next user must not see it.
             Online.Clear();
+            Watched.Stop();
 
             // Disconnecting ends a match, which sets this notice. Nobody will read it.
             _matchNotice = null;
@@ -396,28 +504,53 @@ namespace ChessClient.App
 
         public void GoToLogin()
         {
+            _myGamesPending = false;
             OnlineGameRequested = false;
+            WatchRequested = false;
             SceneManager.LoadScene(SceneNames.Login);
         }
 
         public void GoToMain()
         {
             OnlineGameRequested = false;
+            WatchRequested = false;
             SceneManager.LoadScene(SceneNames.Main);
         }
 
         /// <summary>Opens the local game. An online match opens the Game scene by itself.</summary>
-        public void GoToGame()
+        public void GoToGame() => OpenGameScene(false, null);
+
+        public void GoToAnalysis() => OpenGameScene(true, null);
+
+        /// <summary>Opens the replay of a finished match.</summary>
+        /// <param name="fromList">Whether it goes back to the list, and not only to the menu.</param>
+        public void GoToSavedGame(SavedGame game, bool fromList)
         {
-            OnlineGameRequested = false;
-            AnalysisRequested = false;
-            SceneManager.LoadScene(SceneNames.Game);
+            SavedGameIsFromList = fromList;
+            OpenGameScene(false, game);
         }
 
-        public void GoToAnalysis()
+        /// <summary>Opens the main screen with the list of finished matches over it.</summary>
+        public void GoToMyGames()
+        {
+            _myGamesPending = true;
+            GoToMain();
+        }
+
+        /// <summary>Returns once whether the main screen must open the list of finished matches.</summary>
+        public bool TakeMyGamesRequest()
+        {
+            bool pending = _myGamesPending;
+            _myGamesPending = false;
+            return pending;
+        }
+
+        private void OpenGameScene(bool analysis, SavedGame saved)
         {
             OnlineGameRequested = false;
-            AnalysisRequested = true;
+            WatchRequested = false;
+            AnalysisRequested = analysis;
+            SavedGameRequested = saved;
             SceneManager.LoadScene(SceneNames.Game);
         }
     }

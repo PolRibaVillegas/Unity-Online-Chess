@@ -94,6 +94,10 @@ namespace Chess.Protocol.Messages
         /// <summary>Null unless the move was a promotion.</summary>
         [JsonProperty("promotion", NullValueHandling = NullValueHandling.Ignore)]
         public string Promotion { get; set; }
+
+        /// <summary>What the player who moved had left on their clock after the move, in milliseconds.</summary>
+        [JsonProperty("msLeft", NullValueHandling = NullValueHandling.Ignore)]
+        public long? MsLeft { get; set; }
     }
 
     /// <summary>Payload of "match_state": everything needed to rebuild the game.</summary>

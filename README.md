@@ -26,7 +26,7 @@ The full plan, with decisions, protocol draft and per-phase definitions of done,
 | 9 | Hardening and testing | Done |
 | 10 | Deployment and distribution | Done |
 | 11 | Board and analysis: drag and drop, replay, analysis board, sounds | Done |
-| 12 | Community: leaderboard, saved games, watching live matches | Planned |
+| 12 | Community: leaderboard, saved games, watching live matches | Done |
 
 ## Tech stack
 
@@ -143,9 +143,11 @@ The hidden headers of each email ("Show original" in Gmail) show the name of the
 
 To start from a specific position while testing, set **Start Fen** on the `GameScreen` object in the `Game` scene. Clear it before committing the scene.
 
-The game starts on the login screen. **Play offline** opens the main menu without the server, for a local game and the analysis board. To play online, the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with a button to reconnect. The local game and the analysis board are reached from the Main screen, also without a connection. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
+The game starts on the login screen. **Play offline** opens the main menu without the server, for a local game, the analysis board and, with a saved login, your last match. To play online, the server must be running. Enter an email address and then the code that the server prints in its console; a new address also asks for a username. The game connects after the login, and the bottom of the Main screen shows the connection state and latency, with a button to reconnect. The local game and the analysis board are reached from the Main screen, also without a connection. The login is saved, so the next start logs in by itself until the session ends, 30 days after the login. **Log out** removes the saved login and tells the server once; if the server cannot be reached, the session stays valid there until it expires. If another login to the account replaces this one, the game returns to the login screen but keeps its saved login, so restarting it takes the account back.
 
 The saved login is an unencrypted file in `%USERPROFILE%\AppData\LocalLow\Themed\Unity Online Chess\`: `saved-login-editor.json` for the Unity editor and `saved-login.json` for builds, which all share it. Anyone who has the file can use the login, so never share or commit it. Delete it, with the game closed, to start without a saved login. Automatic login happens only when the game starts from the `Boot` scene.
+
+The player's last finished match is kept in the same folder, in `last-game-editor.json` or `last-game.json`, so that the main menu can show and replay it without a connection. It belongs to the saved login, and logging out deletes it.
 
 To play an online match, log in as two different users (for example, one in the editor and one in a build) and press **Find match** on both. The server decides every move, the clocks and the result. For quick tests, the server can start matches from a chosen position or with less time: see [`docs/protocol.md`](docs/protocol.md).
 
@@ -210,6 +212,7 @@ The version shown in the corner of the login and main screens is **Edit > Projec
   ```
 
 - **Icon:** `client/Assets/Icon/GameIcon.png`, drawn by `tools/art/Draw-Icon.ps1` and chosen in **Edit > Project Settings > Player > Default Icon**. The choice is saved in `ProjectSettings.asset`, so commit it before a build.
+- **Viewers icon:** `client/Assets/Resources/Sprites/Icons/eye.png`, drawn in white by `tools/art/Draw-Eye.ps1`. `ViewerCount` gives it its color.
 - **Player bars:** above and below the board (`PlayerBar`), with the pieces each player has more of and the lead in points. `MaterialBalance` compares what is on the board, so a promoted pawn counts as its new piece. A new piece type needs its points there.
 - **Font:** Oxanium, by the Oxanium Project Authors, under the SIL Open Font License. It is in `client/Assets/Resources/Fonts/` with its license, which also goes in the zip for the players. `GameFont` chooses it for every text.
 - **Buttons:** long hexagons, all made by `UiFactory.CreateButton`.
@@ -251,12 +254,12 @@ dotnet test --filter "FullyQualifiedName!~PerftTests"
 ### Stress test
 
 ```powershell
-dotnet run --project tools/Chess.Bots -- --matches 50 --minutes 10
+dotnet run --project tools/Chess.Bots -- --matches 50 --viewers 100 --minutes 10
 ```
 
-Bots play random moves in many matches at once. They sometimes resign, offer a draw, or leave and come back. The program starts a server of its own on a free port, with a temporary database that it deletes at the end, so it does not touch your accounts. Close Unity and other heavy programs first, because it also measures speed.
+Bots play random moves in many matches at once. They sometimes resign, offer a draw, or leave and come back. Others only watch: they choose matches from the live list, change to another one, and sometimes lose the connection. The program starts a server of its own on a free port, with a temporary database that it deletes at the end, so it does not touch your accounts. Close Unity and other heavy programs first, because it also measures speed.
 
-It prints a line now and then, and `PASS` or `FAIL` with the reasons at the end. It passes if the server logged no errors, no bot got an unexpected message, every match was saved once with the right Elo, both players were told each result, nothing was left behind (matches, connections, queued players, open matches), memory stopped growing (only judged in runs of 10 minutes or more), 99% of the moves were confirmed within 100 ms and none took over a second. About 15 ms of each move is the bots' own waiting between checks for new messages.
+It prints a line now and then, and `PASS` or `FAIL` with the reasons at the end. It passes if the server logged no errors, no bot got an unexpected message, every match was saved once with the right Elo, both players were told each result, the viewers saw the same moves and result as were saved, nothing was left behind (matches, viewers, connections, queued players, open matches), the memory was given back after everybody left, memory stopped growing (only judged with `--viewers 0` and 10 minutes or more, because viewers keep the positions of long matches), 99% of the moves were confirmed within 100 ms and none took over a second. About 15 ms of each move is the bots' own waiting between checks for new messages.
 
 The server reports how long the lock that all matches share is waited for and held, as the .NET metrics `chess.matchmaker.lock.wait` and `chess.matchmaker.lock.hold` of the meter `Chess.Server`.
 

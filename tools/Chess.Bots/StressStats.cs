@@ -16,6 +16,12 @@ internal sealed class StressStats
     private readonly ConcurrentQueue<string> _failures = new();
     private readonly ConcurrentQueue<string> _slowMoves = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly ConcurrentDictionary<string, (string Result, string Moves)> _watched = new();
+    private int _watchesStarted;
+    private int _watchesRefused;
+    private int _watchesFinished;
+    private int _viewerDepartures;
+    private int _viewersTold;
     private long _messages;
     private int _refusals;
     private int _departures;
@@ -78,6 +84,37 @@ internal sealed class StressStats
         }
 
         if (over.Elo == null) Fail($"{bot}: match {over.MatchId} was not rated.");
+    }
+
+    /// <summary>What the viewers saw of the matches they watched to the end: the result and all the moves.</summary>
+    public IReadOnlyDictionary<string, (string Result, string Moves)> WatchedMatches => _watched;
+
+    public int WatchesStarted => _watchesStarted;
+
+    public int WatchesRefused => _watchesRefused;
+
+    public int WatchesFinished => _watchesFinished;
+
+    public int ViewerDepartures => _viewerDepartures;
+
+    /// <summary>How many times a player was told the number of viewers.</summary>
+    public int TimesViewersTold => _viewersTold;
+
+    public void WatchStarted() => Interlocked.Increment(ref _watchesStarted);
+
+    public void WatchRefused() => Interlocked.Increment(ref _watchesRefused);
+
+    public void ViewerLeft() => Interlocked.Increment(ref _viewerDepartures);
+
+    public void ViewersTold() => Interlocked.Increment(ref _viewersTold);
+
+    /// <summary>All the viewers of a match must have seen the same.</summary>
+    public void Watched(
+        string viewer, string matchId, string result, string reason, EloChangesPayload? elo, string moves)
+    {
+        Interlocked.Increment(ref _watchesFinished);
+        var seen = ($"{result} {reason} {elo?.White.After}/{elo?.Black.After}", moves);
+        if (_watched.GetOrAdd(matchId, seen) != seen) Fail($"{viewer} saw match {matchId} differently from another viewer.");
     }
 
     public void ServerDecided(string matchId) => _decided.AddOrUpdate(matchId, 1, (_, count) => count + 1);

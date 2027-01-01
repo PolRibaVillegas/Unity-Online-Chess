@@ -73,6 +73,40 @@ public class RatedMatchTests
     }
 
     [Fact]
+    public async Task TheTimes_AreSavedForEachMoveAndForTheEnd()
+    {
+        await using Game game = await StartAsync();
+        game.Time.Advance(TimeSpan.FromSeconds(4)); // Within the grace.
+        await PlayAsync(game, game.White, "e2", "e4");
+        game.Time.Advance(TimeSpan.FromSeconds(12));
+        await PlayAsync(game, game.Black, "e7", "e5");
+        game.Time.Advance(TimeSpan.FromSeconds(7.5));
+        await PlayAsync(game, game.White, "g1", "f3");
+        game.Time.Advance(TimeSpan.FromSeconds(20));
+        await ActAsync(game.White, MessageTypes.Resign, game.MatchId);
+        await ReadAsync<GameOverPayload>(game.White, MessageTypes.GameOver);
+
+        MatchRecord saved = Assert.Single(await MatchesAsync(game));
+        Assert.Equal(300, saved.InitialSeconds);
+        Assert.Equal("300000 298000 292500", saved.MoveClocks);
+        // Black was thinking when White resigned.
+        Assert.Equal((292_500L, 278_000L), (saved.WhiteMsLeft, saved.BlackMsLeft));
+    }
+
+    [Fact]
+    public async Task ATimeout_SavesThatNothingWasLeft()
+    {
+        await using Game game = await StartAsync();
+        await PlayAsync(game, game.White, "e2", "e4");
+        game.Time.Advance(TimeSpan.FromSeconds(310));
+        await ReadAsync<GameOverPayload>(game.White, MessageTypes.GameOver);
+
+        MatchRecord saved = Assert.Single(await MatchesAsync(game));
+        Assert.Equal("300000", saved.MoveClocks);
+        Assert.Equal((300_000L, 0L), (saved.WhiteMsLeft, saved.BlackMsLeft));
+    }
+
+    [Fact]
     public async Task APromotionFromATestPosition_IsSaved()
     {
         const string fen = "7k/P7/8/8/8/8/8/K7 w - - 0 1";
@@ -190,6 +224,7 @@ public class RatedMatchTests
     public async Task BothOffline_IsRatedAsADraw()
     {
         await using Game game = await StartAsync();
+        game.Time.Advance(TimeSpan.FromSeconds(15));
         game.White.Abort();
         await ReadAsync<OpponentDisconnectedPayload>(game.Black, MessageTypes.OpponentDisconnected);
         game.Black.Abort();
@@ -200,7 +235,11 @@ public class RatedMatchTests
 
         game.Time.Advance(Matchmaker.BothOfflineLimit);
 
-        Assert.Equal(GameOverReasons.BothDisconnected, Assert.Single(await MatchesAsync(game)).Reason);
+        MatchRecord saved = Assert.Single(await MatchesAsync(game));
+        Assert.Equal(GameOverReasons.BothDisconnected, saved.Reason);
+        // The clocks were paused while both were away.
+        Assert.Equal("", saved.MoveClocks);
+        Assert.Equal((295_000L, 300_000L), (saved.WhiteMsLeft, saved.BlackMsLeft));
     }
 
     [Fact]

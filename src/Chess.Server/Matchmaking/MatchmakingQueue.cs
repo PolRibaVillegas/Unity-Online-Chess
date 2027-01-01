@@ -64,6 +64,15 @@ public sealed class MatchmakingQueue
         }
     }
 
+    /// <summary>Whether this connection is waiting.</summary>
+    public bool Contains(ClientConnection connection)
+    {
+        lock (_lock)
+        {
+            return _waiting.Contains(connection);
+        }
+    }
+
     /// <summary>
     /// Takes the first two waiting players who can play now out of the queue, oldest first, after dropping
     /// any that are closing. The others keep their place. Returns false, and takes nobody, if there are
