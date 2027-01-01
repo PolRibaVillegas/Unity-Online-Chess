@@ -252,7 +252,7 @@ Each phase has a goal, tasks and a **definition of done** (DoD) to verify before
 **Known limitations after Phase 8**
 - A match is saved while all matches share one lock. That normally takes a few milliseconds. If another program holds the database's write lock, each save gives up after about 2 seconds and the match stays unrated. Meanwhile every other match waits, and that wait counts against the clock of the player to move (and against a disconnect timer). Since Phase 9 the start of a match writes to the database too, with the same wait.
 - A match that could not be saved is not tried again.
-- Saved matches cannot be seen in the game yet (Phase 12).
+- Saved matches cannot be seen in the game yet. Phase 12 added My games.
 - The other limitations after Phase 7 still apply.
 
 ### Phase 9: Hardening and testing
@@ -391,7 +391,37 @@ Step 4 changes the code that runs live matches, so it gets a separate review bef
 
 **Accepted limitation:** a viewer could tell a player what to play. That is fine among friends; a public game would need to show the match with a delay.
 
-**DoD:** two players play while a third watches live from the main menu; the players see the number of viewers change; the result updates the leaderboard, and the match can be replayed from My games.
+**DoD:** two players play while a third watches live from the main menu; the players see the number of viewers change; the result updates the leaderboard, and the match can be replayed from My games. Met on 1 January 2027, on one PC. The checklist is in [`docs/manual-tests/phase-12.md`](manual-tests/phase-12.md).
+
+**As built** (details in `docs/protocol.md`)
+- Version 0.12.0, with protocol version 6. Older versions of the game are told to update.
+- The database got four columns in `Matches` for the times. They are empty for older matches.
+- A message to a viewer is only queued, like the ones to players. A viewer whose queue is full is disconnected, so the match never waits for them.
+- The logic of watching is `WatchedGame`, in `Net/Core`, and uses the same move list as the replay.
+
+**Stress test** (`tools/Chess.Bots`, server, bots and viewers on the same PC, debug build, 10 minutes, passed)
+
+| | 50+ matches at once, 100 viewers |
+|---|---|
+| Matches saved | 502 |
+| Matches opened by viewers, and watched to the end | 1499, 939 |
+| Times a viewer lost the connection | 380 |
+| 99% of moves confirmed within | 24 ms |
+| Slowest move | 90 ms |
+| 99% of the waits for the shared lock | 5.0 ms |
+| Longest wait for the shared lock | 70 ms |
+
+- Every result and every move that the viewers saw was the same as in the saved match.
+- In Phase 9, without viewers, 99% of the moves were confirmed within 16 ms. How much of the difference comes from the viewers was not measured. It is far below the limit of 100 ms.
+- The first run failed because of the test itself. It did not expect a viewer to find their place taken in a full match, and it took the positions that viewers keep in memory for a leak. It now checks the memory after everybody has left: it was 9 MB before the bots and 23 MB after them, and it was about the same after 227 matches as after 502.
+
+**Known limitations after Phase 12**
+- Watching was not tested through the tunnel or with friends yet, because Cloudflare did not publish the addresses of new tunnels on 29 December 2026.
+- On 4:3 screens, the My games board covers a small part of the buttons in the center.
+- A long notice in the main menu can touch the fifth live match.
+- A viewer who loses the connection to a full match (50 viewers) can find their place taken, and then cannot return to it.
+- The list of My games stops at the last 50 matches. Older ones stay in the database.
+- A restart of the server ends the watching too, because the match is abandoned.
 
 ### Later ideas (not planned)
 - Rematch button.

@@ -26,6 +26,9 @@ internal sealed record StressOptions
     /// </summary>
     public int Bots => 2 * (Matches + (Matches + 9) / 10);
 
+    /// <summary>How many only watch. They choose among the best matches, so a few matches have many viewers.</summary>
+    public int Viewers { get; init; } = 100;
+
     public TimeSpan Duration { get; init; } = TimeSpan.FromMinutes(10);
 
     /// <summary>The average time a bot thinks. Each move takes from half of it to one and a half times.</summary>
@@ -50,6 +53,10 @@ internal static class StressTest
 
     private const double MoveLimit99 = 100;
     private const double MoveLimit = 1000;
+
+    // What may stay in use after everybody has left, such as buffers that are kept to be used again. It was
+    // 14 MB after 227 matches and also after 502, so it does not grow with the matches.
+    private const double LeftoverMegabytes = 20;
 
     // All the games start together and grow at the same time, so memory takes some minutes to settle.
     private static readonly TimeSpan MemoryNeeds = TimeSpan.FromMinutes(10);
@@ -82,8 +89,17 @@ internal static class StressTest
             // The server handles Ctrl+C itself: it closes every connection, but does not end this program.
             using (app.Lifetime.ApplicationStopping.Register(stats.Interrupt))
             {
+                double before = MemoryInUse(options);
                 await PlayAsync(app, options, stats, print);
                 if (!stats.Interrupted) await CheckNothingIsLeftAsync(app, stats);
+                if (!stats.Interrupted && options.CheckSpeedAndMemory)
+                {
+                    double after = MemoryInUse(options);
+                    print(FormattableString.Invariant(
+                        $"Memory in use: {before:0.0} MB before the bots, {after:0.0} MB after everybody left."));
+                    if (after > before + LeftoverMegabytes) stats.Fail("Memory is still in use after everybody left.");
+                }
+
                 if (!stats.Interrupted) await CheckDatabaseAsync(app, stats, print);
             }
 
@@ -110,6 +126,12 @@ internal static class StressTest
             $"Refusals because both players acted at once: {stats.Refusals}. " +
             $"Results that arrived while leaving: {stats.UnseenResults.Count}.");
 
+        print($"Matches watched: {stats.WatchesStarted}, to the end: {stats.WatchesFinished}, refused: {stats.WatchesRefused}. " +
+            $"Times a viewer left: {stats.ViewerDepartures}. Times a player was told the number of viewers: {stats.TimesViewersTold}.");
+
+        if (options.Viewers > 0 && (stats.WatchesFinished == 0 || stats.TimesViewersTold == 0))
+            stats.Fail("No match was watched to the end, or no player was told about viewers.");
+
         if (options.CheckSpeedAndMemory)
         {
             if (stats.Moves.Percentile(0.99) > MoveLimit99) stats.Fail($"More than 1% of the moves took over {MoveLimit99} ms.");
@@ -122,16 +144,25 @@ internal static class StressTest
     private static async Task PlayAsync(
         WebApplication app, StressOptions options, StressStats stats, Action<string> print)
     {
-        List<string> tokens = await CreateAccountsAsync(app, options.Bots);
+        List<string> tokens = await CreateAccountsAsync(app, options.Bots + options.Viewers);
         Uri address = new UriBuilder(app.Urls.First()) { Scheme = "ws", Path = "/ws" }.Uri;
         var matchmaker = app.Services.GetRequiredService<Matchmaker>();
 
         using var stop = new CancellationTokenSource();
         using var giveUp = new CancellationTokenSource();
         List<Bot> bots = tokens
+            .Take(options.Bots)
             .Select((token, i) => new Bot(NameOf(i), token, address, options, stats))
             .ToList();
         List<Task> running = bots.Select(bot => Task.Run(() => bot.RunAsync(stop.Token, giveUp.Token))).ToList();
+
+        List<Viewer> viewers = tokens
+            .Skip(options.Bots)
+            .Select((token, i) => new Viewer(NameOf(options.Bots + i), token, address, stats))
+            .ToList();
+        // They keep watching while the bots resign, and see those results too.
+        using var stopWatching = new CancellationTokenSource();
+        List<Task> watching = viewers.Select(viewer => Task.Run(() => viewer.RunAsync(stopWatching.Token))).ToList();
 
         var clock = Stopwatch.StartNew();
         TimeSpan every = TimeSpan.FromSeconds(Math.Clamp(options.Duration.TotalSeconds / 20, 1, 30));
@@ -146,19 +177,19 @@ internal static class StressTest
 
             nextLine += every;
 
-            // Only what is still in use after a full collection: garbage is not a leak. A full collection
-            // stops the whole process, so not when other tests run in it.
-            double megabytes = GC.GetTotalMemory(forceFullCollection: options.CheckSpeedAndMemory) / 1e6;
+            double megabytes = MemoryInUse(options);
             memory.Add(megabytes);
             using var process = Process.GetCurrentProcess();
             print(FormattableString.Invariant(
-                $"{clock.Elapsed:mm\\:ss}  matches: {active[^1]}, finished: {stats.Decided.Count}, moves: {stats.Moves.Count}, 99% within {stats.Moves.Percentile(0.99):0} ms, memory: {megabytes:0.0} MB, handles: {process.HandleCount}, threads: {process.Threads.Count}, failures: {stats.FailureCount}"));
+                $"{clock.Elapsed:mm\\:ss}  matches: {active[^1]}, viewers: {matchmaker.ViewerCount}, finished: {stats.Decided.Count}, moves: {stats.Moves.Count}, 99% within {stats.Moves.Percentile(0.99):0} ms, memory: {megabytes:0.0} MB, moves held by viewers: {viewers.Sum(viewer => viewer.MovesHeld)}, handles: {process.HandleCount}, threads: {process.Threads.Count}, failures: {stats.FailureCount}"));
         }
 
         if (stats.Interrupted)
         {
             giveUp.Cancel();
+            stopWatching.Cancel();
             await Task.WhenAll(running);
+            await Task.WhenAll(watching);
             return;
         }
 
@@ -168,7 +199,7 @@ internal static class StressTest
         if (options.CheckSpeedAndMemory)
         {
             if (settled.Average() < options.Matches) stats.Fail($"Fewer than {options.Matches} matches were played at once.");
-            CheckMemory(memory, judge: options.Duration >= MemoryNeeds, stats, print);
+            CheckMemory(memory, options, stats, print);
         }
 
         print("Stopping: the bots resign their games.");
@@ -187,10 +218,19 @@ internal static class StressTest
             giveUp.Cancel();
             await Task.WhenAll(running);
         }
+
+        stopWatching.Cancel();
+        await Task.WhenAll(watching);
     }
 
+    // Only what is still in use after a full collection: garbage is not a leak. A full collection stops the
+    // whole process, so not when other tests run in it.
+    private static double MemoryInUse(StressOptions options) =>
+        GC.GetTotalMemory(forceFullCollection: options.CheckSpeedAndMemory) / 1e6;
+
     // The average of the last quarter against that of the second one: the first is still warming up.
-    private static void CheckMemory(List<double> memory, bool judge, StressStats stats, Action<string> print)
+    private static void CheckMemory(
+        List<double> memory, StressOptions options, StressStats stats, Action<string> print)
     {
         int quarter = memory.Count / 4;
         if (quarter == 0) return;
@@ -198,7 +238,11 @@ internal static class StressTest
         double early = memory.Skip(quarter).Take(quarter).Average();
         double late = memory.TakeLast(quarter).Average();
         print(FormattableString.Invariant($"Memory in use: {early:0.0} MB early, {late:0.0} MB at the end."));
-        if (!judge) print($"Not judged: that needs {MemoryNeeds.TotalMinutes} minutes or more.");
+
+        // A viewer keeps every position of its match, and many watch the same one. So the memory goes up with
+        // the length of a few matches, and down when they end. What is left at the end is checked instead.
+        if (options.Viewers > 0) print("Not judged: it depends on the matches being watched.");
+        else if (options.Duration < MemoryNeeds) print($"Not judged: that needs {MemoryNeeds.TotalMinutes} minutes or more.");
         else if (late > early * 1.1 + 3) stats.Fail("The memory in use kept growing.");
     }
 
@@ -212,6 +256,7 @@ internal static class StressTest
         for (int i = 0; i < 100 && connections.Count > 0; i++) await Task.Delay(100);
 
         if (matchmaker.ActiveMatchCount != 0) stats.Fail($"{matchmaker.ActiveMatchCount} matches are left.");
+        if (matchmaker.ViewerCount != 0) stats.Fail($"{matchmaker.ViewerCount} viewers are left.");
         if (connections.Count != 0) stats.Fail($"{connections.Count} connections are left.");
         if (queue.Count != 0) stats.Fail($"{queue.Count} players are left in the queue.");
     }
@@ -249,6 +294,16 @@ internal static class StressTest
             {
                 stats.Fail($"Match {id} was saved with another result than the players were told ({told}).");
             }
+        }
+
+        foreach (var (id, seen) in stats.WatchedMatches)
+        {
+            if (!saved.TryGetValue(id, out MatchRecord? match))
+                stats.Fail($"Match {id} was watched to the end but not saved.");
+            else if (seen.Result != $"{match.Result} {match.Reason} {match.WhiteEloAfter}/{match.BlackEloAfter}")
+                stats.Fail($"Match {id} was saved with another result than its viewers saw ({seen.Result}).");
+            else if (seen.Moves != match.Moves)
+                stats.Fail($"Match {id} was saved with other moves than its viewers saw.");
         }
 
         // Every game must start from the ratings that the earlier ones left, and be rated by the formula.

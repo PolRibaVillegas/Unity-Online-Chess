@@ -125,6 +125,8 @@ internal sealed class Bot
         _router.On<MatchAbandonedPayload>(MessageTypes.MatchAbandoned,
             (_, _) => _stats.Fail($"{_name}: a match was abandoned, but the server never stopped."));
 
+        _router.On(MessageTypes.Viewers, _ => _stats.ViewersTold());
+
         _client = new MatchmakingClient(_router, Send, Problem);
         _game = new OnlineGame(_router, Send, Problem, () => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency);
         _client.MatchFound += match =>

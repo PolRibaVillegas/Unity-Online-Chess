@@ -163,6 +163,18 @@ public sealed class Matchmaker
         }
     }
 
+    /// <summary>Number of connections that are watching a match.</summary>
+    public int ViewerCount
+    {
+        get
+        {
+            using (_lock.Enter())
+            {
+                return _watching.Count;
+            }
+        }
+    }
+
     /// <summary>
     /// The matches in progress with the highest average Elo, best first, including those with a player
     /// offline. Of those with the same average, the newest goes first.
